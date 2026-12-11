@@ -1,0 +1,195 @@
+import { useEffect, useState } from "react"
+import { listFinalisedCadCases } from "../api/cadCaseStudies"
+import { FindingsForm } from "./CadCamFindingsMaster"
+
+function display(value) {
+  return value || "—"
+}
+
+export default function ClientSection() {
+  const [items, setItems] = useState([])
+  const [search, setSearch] = useState("")
+  const [loading, setLoading] = useState(false)
+  const [viewFindings, setViewFindings] = useState(null)
+  const [error, setError] = useState("")
+
+  useEffect(() => {
+    if (!viewFindings) return undefined
+    function onKeyDown(event) {
+      if (event.key === "Escape") setViewFindings(null)
+    }
+    document.addEventListener("keydown", onKeyDown)
+    return () => document.removeEventListener("keydown", onKeyDown)
+  }, [viewFindings])
+
+  async function load(searchTerm = search) {
+    setLoading(true)
+    setError("")
+    try {
+      setItems(await listFinalisedCadCases(searchTerm))
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    load("")
+  }, [])
+
+  function onSearchSubmit(event) {
+    event.preventDefault()
+    load(search)
+  }
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-semibold text-slate-900">Client Section</h1>
+        <p className="mt-1 text-sm text-slate-500">
+          Case studies finalised by the CAD department. Use View Findings to see
+          the findings for a case.
+        </p>
+      </div>
+
+      {error && (
+        <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {error}
+        </div>
+      )}
+
+      <section className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <h2 className="text-lg font-medium text-slate-800">Finalised Cases</h2>
+          <form onSubmit={onSearchSubmit} className="flex gap-2">
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search by case, clinic, work no, patient"
+              className="w-80 rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-500"
+            />
+            <button
+              type="submit"
+              className="rounded-md border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Search
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSearch("")
+                load("")
+              }}
+              className="rounded-md border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Reset
+            </button>
+          </form>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="min-w-full divide-y divide-slate-200 text-sm">
+            <thead className="bg-slate-50">
+              <tr>
+                <th className="px-3 py-2 text-left font-semibold text-slate-700">
+                  Case Study No
+                </th>
+                <th className="px-3 py-2 text-left font-semibold text-slate-700">
+                  Clinic
+                </th>
+                <th className="px-3 py-2 text-left font-semibold text-slate-700">
+                  Work No
+                </th>
+                <th className="px-3 py-2 text-left font-semibold text-slate-700">
+                  Plan No
+                </th>
+                <th className="px-3 py-2 text-left font-semibold text-slate-700">
+                  Patient
+                </th>
+                <th className="px-3 py-2 text-left font-semibold text-slate-700">
+                  Type of Study
+                </th>
+                <th className="px-3 py-2 text-left font-semibold text-slate-700">
+                  Status
+                </th>
+                <th className="px-3 py-2 text-right font-semibold text-slate-700">
+                  Actions
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {loading ? (
+                <tr>
+                  <td colSpan={8} className="px-3 py-6 text-center text-slate-500">
+                    Loading...
+                  </td>
+                </tr>
+              ) : items.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="px-3 py-6 text-center text-slate-500">
+                    No finalised cases yet. Use Finalise on Work and Tray
+                    Allocation in CAD CAM Findings.
+                  </td>
+                </tr>
+              ) : (
+                items.map((row) => (
+                  <tr key={row.cad_plan_id} className="hover:bg-slate-50">
+                    <td className="px-3 py-2 font-medium text-slate-800">
+                      {row.case_name}
+                    </td>
+                    <td className="px-3 py-2 text-slate-700">
+                      {display(row.clinic_name)}
+                    </td>
+                    <td className="px-3 py-2 text-slate-700">{row.work_no}</td>
+                    <td className="px-3 py-2 text-slate-700">{row.plan_no}</td>
+                    <td className="px-3 py-2 text-slate-700">
+                      {display(row.patient_name)}
+                    </td>
+                    <td className="px-3 py-2 text-slate-700">
+                      {display(row.type_of_case_study)}
+                    </td>
+                    <td className="px-3 py-2 text-slate-700">Finalised</td>
+                    <td className="px-3 py-2 text-right whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => setViewFindings(row)}
+                        className="rounded-md border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-white"
+                      >
+                        View Findings
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {viewFindings ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          onClick={() => setViewFindings(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Findings ${viewFindings.case_name}`}
+            className="max-h-[90vh] w-full max-w-5xl overflow-y-auto rounded-lg bg-slate-50 p-5 shadow-xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <FindingsForm
+              readOnly
+              schedulerId={Number(viewFindings.scheduler_id)}
+              detailId={Number(viewFindings.scheduler_detail_id)}
+              caseName={viewFindings.case_name}
+              onClose={() => setViewFindings(null)}
+            />
+          </div>
+        </div>
+      ) : null}
+    </div>
+  )
+}

@@ -32,6 +32,10 @@ const navGroups = [
       { to: "/case-studies", label: "Case Study" },
     ],
   },
+  {
+    title: "Client Section",
+    items: [{ to: "/client-section", label: "Finalised Cases" }],
+  },
 ]
 
 export default function Sidebar() {
