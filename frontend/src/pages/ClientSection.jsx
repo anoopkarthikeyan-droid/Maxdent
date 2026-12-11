@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import { revertCadCamFindings } from "../api/cadCamFindings"
 import { listFinalisedCadCases } from "../api/cadCaseStudies"
 import { CLIENT_TAB_IDS, FindingsForm } from "./CadCamFindingsMaster"
 
@@ -11,7 +12,9 @@ export default function ClientSection() {
   const [search, setSearch] = useState("")
   const [loading, setLoading] = useState(false)
   const [viewFindings, setViewFindings] = useState(null)
+  const [revertingId, setRevertingId] = useState(null)
   const [error, setError] = useState("")
+  const [message, setMessage] = useState("")
 
   useEffect(() => {
     if (!viewFindings) return undefined
@@ -43,6 +46,27 @@ export default function ClientSection() {
     load(search)
   }
 
+  async function onRevert(row) {
+    if (
+      !window.confirm(
+        `Revert ${row.case_name} (${row.work_no}) to CAD? Finalisation is revoked and CAD can edit the findings again.`,
+      )
+    )
+      return
+    setRevertingId(row.cad_plan_id)
+    setError("")
+    setMessage("")
+    try {
+      await revertCadCamFindings(row.scheduler_id, row.scheduler_detail_id)
+      setMessage(`${row.case_name} (${row.work_no}) reverted to CAD.`)
+      await load(search)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setRevertingId(null)
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div>
@@ -56,6 +80,11 @@ export default function ClientSection() {
       {error && (
         <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           {error}
+        </div>
+      )}
+      {message && (
+        <div className="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+          {message}
         </div>
       )}
 
@@ -158,6 +187,14 @@ export default function ClientSection() {
                         className="rounded-md border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-white"
                       >
                         View Findings
+                      </button>
+                      <button
+                        type="button"
+                        disabled={revertingId === row.cad_plan_id}
+                        onClick={() => onRevert(row)}
+                        className="ml-2 rounded-md border border-red-300 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-60"
+                      >
+                        {revertingId === row.cad_plan_id ? "Reverting..." : "Revert to CAD"}
                       </button>
                     </td>
                   </tr>
