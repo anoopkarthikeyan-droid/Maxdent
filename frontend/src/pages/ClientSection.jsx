@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { listFinalisedCadCases } from "../api/cadCaseStudies"
-import { FindingsForm } from "./CadCamFindingsMaster"
+import { CLIENT_TAB_IDS, FindingsForm } from "./CadCamFindingsMaster"
 
 function display(value) {
   return value || "—"
@@ -49,7 +49,7 @@ export default function ClientSection() {
         <h1 className="text-2xl font-semibold text-slate-900">Client Section</h1>
         <p className="mt-1 text-sm text-slate-500">
           Case studies finalised by the CAD department. Use View Findings to see
-          the findings for a case.
+          the findings and to enter the summary, client responses, and schedule.
         </p>
       </div>
 
@@ -182,6 +182,7 @@ export default function ClientSection() {
           >
             <FindingsForm
               readOnly
+              editableTabIds={CLIENT_TAB_IDS}
               schedulerId={Number(viewFindings.scheduler_id)}
               detailId={Number(viewFindings.scheduler_detail_id)}
               caseName={viewFindings.case_name}
