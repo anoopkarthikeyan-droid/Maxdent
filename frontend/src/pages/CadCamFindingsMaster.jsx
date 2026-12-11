@@ -10,6 +10,7 @@ import {
   verifyCadCamFindings,
 } from "../api/cadCamFindings"
 import { listAccessories } from "../api/accessories"
+import { listQualityTypes } from "../api/qualityTypes"
 import { getScheduler } from "../api/schedulers"
 import { listSections } from "../api/sections"
 import { listTrayWorks } from "../api/trayWorks"
@@ -26,6 +27,8 @@ const TABS = [
   { id: "responses", label: "Client Responses" },
   { id: "scheduler", label: "Scheduler" },
 ]
+export const CAD_TAB_IDS = ["findings", "files", "phases"]
+export const CLIENT_TAB_IDS = ["summary", "responses", "scheduler"]
 
 const FORWARD_OPTIONS = [
   "Client Section",
@@ -61,6 +64,7 @@ const emptyForm = {
   total_amount: "",
   section_id: "",
   billing_work_id: "",
+  quality_type_id: "",
   phases: [],
   trays: [],
   responses: [],
@@ -145,6 +149,7 @@ function fromData(data = {}) {
     total_amount: data.total_amount || "",
     section_id: "",
     billing_work_id: data.billing_work_id ? String(data.billing_work_id) : "",
+    quality_type_id: data.quality_type_id ? String(data.quality_type_id) : "",
     phases,
     trays,
     responses: mapResponses(data.responses || []),
@@ -622,7 +627,16 @@ export function FindingsForm({
   readOnly = false,
   summaryEditable = false,
   caseName = "",
+  tabIds = null,
+  editableTabIds = [],
 }) {
+  const visibleTabs = tabIds ? TABS.filter((item) => tabIds.includes(item.id)) : TABS
+  const initialTab =
+    summaryEditable && visibleTabs.some((item) => item.id === "summary")
+      ? "summary"
+      : visibleTabs[0]?.id || "findings"
+  const locked = (id) =>
+    readOnly && !editableTabIds.includes(id) && !(id === "summary" && summaryEditable)
   const [form, setForm] = useState(emptyForm)
   const [workNo, setWorkNo] = useState("")
   const [files, setFiles] = useState(emptyFiles)
@@ -630,10 +644,11 @@ export function FindingsForm({
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [uploading, setUploading] = useState("")
-  const [tab, setTab] = useState(summaryEditable ? "summary" : "findings")
+  const [tab, setTab] = useState(initialTab)
   const [works, setWorks] = useState([])
   const [sections, setSections] = useState([])
   const [trayWorks, setTrayWorks] = useState([])
+  const [qualityTypes, setQualityTypes] = useState([])
   const [workApprovalStatus, setWorkApprovalStatus] = useState("Pending")
   const [verificationStatus, setVerificationStatus] = useState("Pending Verification")
   const [schedulerStatus, setSchedulerStatus] = useState("Active")
@@ -647,6 +662,8 @@ export function FindingsForm({
 
   const inputClass =
     "w-full rounded-md border border-slate-300 px-3 py-2 outline-none focus:border-slate-500"
+  const compactInputClass =
+    "w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm outline-none focus:border-slate-500"
   const trayTotals = trayArchTotals(form.trays)
   const totalTrays = trayTotals.upper + trayTotals.lower
 
@@ -654,19 +671,22 @@ export function FindingsForm({
     async function load() {
       setLoading(true)
       setError("")
-      setTab(summaryEditable ? "summary" : "findings")
+      setTab(initialTab)
       try {
-        const [data, workData, scheduler, sectionData, trayWorkData] = await Promise.all([
-          getCadCamFindings(schedulerId, detailId),
-          listWorks(""),
-          getScheduler(schedulerId),
-          listSections(""),
-          listTrayWorks(""),
-        ])
+        const [data, workData, scheduler, sectionData, trayWorkData, qualityData] =
+          await Promise.all([
+            getCadCamFindings(schedulerId, detailId),
+            listWorks(""),
+            getScheduler(schedulerId),
+            listSections(""),
+            listTrayWorks(""),
+            listQualityTypes(""),
+          ])
         setSchedulerStatus(scheduler?.status || "Active")
         setWorks(workData || [])
         setSections(sectionData || [])
         setTrayWorks(trayWorkData || [])
+        setQualityTypes(qualityData || [])
         setWorkNo(data.work_no || "")
         setExists(Boolean(data.exists))
         setWorkApprovalStatus(data.work_approval_status || "Pending")
@@ -684,7 +704,7 @@ export function FindingsForm({
       }
     }
     load()
-  }, [schedulerId, detailId, summaryEditable])
+  }, [schedulerId, detailId, initialTab])
 
   useEffect(() => {
     let cancelled = false
@@ -832,6 +852,7 @@ export function FindingsForm({
       total_month: optional(form.total_month),
       total_amount: optional(form.total_amount),
       billing_work_id: form.billing_work_id ? Number(form.billing_work_id) : null,
+      quality_type_id: form.quality_type_id ? Number(form.quality_type_id) : null,
       trays: form.trays.flatMap((row) => {
         const upper = String(row.upper || "").trim()
         const lower = String(row.lower || "").trim()
@@ -1063,7 +1084,7 @@ export function FindingsForm({
       ) : (
         <>
           <div className="mb-4 flex flex-wrap gap-2">
-            {TABS.map((item) => (
+            {visibleTabs.map((item) => (
               <button
                 key={item.id}
                 type="button"
@@ -1210,12 +1231,12 @@ export function FindingsForm({
             <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-700">
               Work and Tray Allocation
             </h3>
-            <div className="grid gap-4 md:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-4">
               <Field label="Section">
                 <select
                   value={form.section_id}
                   onChange={(e) => onSectionChange(e.target.value)}
-                  className={inputClass}
+                  className={compactInputClass}
                 >
                   <option value="">Select section</option>
                   {sections
@@ -1231,11 +1252,11 @@ export function FindingsForm({
                     ))}
                 </select>
               </Field>
-              <Field label="Work Name">
+              <Field label="Work Name" className="sm:col-span-2">
                 <select
                   value={form.billing_work_id}
                   onChange={(e) => patch({ billing_work_id: e.target.value })}
-                  className={inputClass}
+                  className={compactInputClass}
                   disabled={!form.section_id}
                 >
                   <option value="">
@@ -1251,6 +1272,26 @@ export function FindingsForm({
                     .map((work) => (
                       <option key={work.work_id} value={work.work_id}>
                         {work.work_name}
+                      </option>
+                    ))}
+                </select>
+              </Field>
+              <Field label="Quality">
+                <select
+                  value={form.quality_type_id}
+                  onChange={(e) => patch({ quality_type_id: e.target.value })}
+                  className={compactInputClass}
+                >
+                  <option value="">Select quality</option>
+                  {qualityTypes
+                    .filter(
+                      (quality) =>
+                        quality.status === "Active" ||
+                        String(quality.quality_type_id) === String(form.quality_type_id),
+                    )
+                    .map((quality) => (
+                      <option key={quality.quality_type_id} value={quality.quality_type_id}>
+                        {quality.quality_name}
                       </option>
                     ))}
                 </select>
@@ -1401,7 +1442,7 @@ export function FindingsForm({
 
           {tab === "responses" && (
             <form
-              onSubmit={readOnly ? (event) => event.preventDefault() : onSubmit}
+              onSubmit={locked("responses") ? (event) => event.preventDefault() : onSubmit}
               className="space-y-5"
             >
               <div className="rounded-md border border-slate-200 p-4">
@@ -1431,7 +1472,7 @@ export function FindingsForm({
                             <p className="mt-1 text-slate-600">Our action: {row.our_action}</p>
                           ) : null}
                         </div>
-                        {readOnly ? null : (
+                        {locked("responses") ? null : (
                           <button
                             type="button"
                             onClick={() => removeResponse(index)}
@@ -1443,10 +1484,10 @@ export function FindingsForm({
                       </div>
                     ))}
                   </div>
-                ) : readOnly ? (
+                ) : locked("responses") ? (
                   <p className="text-sm text-slate-500">No client responses saved.</p>
                 ) : null}
-                {readOnly ? null : (
+                {locked("responses") ? null : (
                   <fieldset className="grid gap-4 md:grid-cols-2">
                     <Field label="Response Date">
                       <input
@@ -1520,13 +1561,13 @@ export function FindingsForm({
                   </fieldset>
                 )}
               </div>
-              {formActions(false, !readOnly, !readOnly)}
+              {formActions(false, !locked("responses"))}
             </form>
           )}
 
           {tab === "scheduler" && (
             <form
-              onSubmit={readOnly ? (event) => event.preventDefault() : onSubmit}
+              onSubmit={locked("scheduler") ? (event) => event.preventDefault() : onSubmit}
               className="space-y-4"
             >
               <p className="text-sm text-slate-600">
@@ -1549,10 +1590,10 @@ export function FindingsForm({
                     key={phase.phase_no}
                     phase={phase}
                     accessories={accessories}
-                    readOnly={readOnly}
+                    readOnly={locked("scheduler")}
                     inputClass={inputClass}
                     startProduction={
-                      index === 0 && schedulerStatus !== "Production" && !readOnly
+                      index === 0 && schedulerStatus !== "Production" && !locked("scheduler")
                     }
                     starting={movingToProduction}
                     onStartProduction={onStartProduction}
@@ -1567,14 +1608,14 @@ export function FindingsForm({
                   />
                 ))
               )}
-              {formActions(true)}
+              {formActions(true, !locked("scheduler"))}
             </form>
           )}
 
           {tab === "summary" && (
             <form
               onSubmit={
-                readOnly && !summaryEditable
+                locked("summary")
                   ? (event) => event.preventDefault()
                   : onSubmit
               }
@@ -1586,7 +1627,7 @@ export function FindingsForm({
                   {verificationStatus === "Verified" ? "Verified" : "Pending Verification"}
                 </span>
               </p>
-              <fieldset disabled={readOnly && !summaryEditable} className="min-w-0">
+              <fieldset disabled={locked("summary")} className="min-w-0">
               <div className="grid gap-4 md:grid-cols-2">
                 <Field label="Total Trays">
                   <input
@@ -1660,7 +1701,7 @@ export function FindingsForm({
                 </Field>
               </div>
               </fieldset>
-              {formActions(true, !readOnly || summaryEditable, false, !readOnly || summaryEditable)}
+              {formActions(true, !locked("summary"), false, !locked("summary"))}
             </form>
           )}
         </>
@@ -1678,7 +1719,7 @@ export default function CadCamFindingsMaster() {
       <div>
         <h1 className="text-2xl font-semibold text-slate-900">CAD CAM Findings</h1>
         <p className="mt-1 text-sm text-slate-500">
-          Enter findings, work and tray allocation, files, client responses, the schedule, and the summary for this work.
+          Enter findings, files, and work and tray allocation for this work, then Finalise. Summary, client responses, and the schedule are handled in Client Section.
         </p>
       </div>
 
@@ -1691,6 +1732,7 @@ export default function CadCamFindingsMaster() {
         <FindingsForm
           schedulerId={Number(schedulerId)}
           detailId={Number(detailId)}
+          tabIds={CAD_TAB_IDS}
           onClose={() => navigate("/cad-case-studies")}
         />
       )}

@@ -7,7 +7,7 @@ import {
   listCreatedCadCases,
 } from "../api/cadCaseStudies"
 import { moveSchedulerToProduction } from "../api/schedulers"
-import { FindingsForm } from "./CadCamFindingsMaster"
+import { CAD_TAB_IDS, FindingsForm } from "./CadCamFindingsMaster"
 import CaseStudyPlanPage from "./CaseStudyPlanPage"
 
 function display(value) {
@@ -420,6 +420,7 @@ export default function CadCaseStudyMaster() {
           >
             <FindingsForm
               readOnly
+              tabIds={CAD_TAB_IDS}
               schedulerId={Number(viewFindings.scheduler_id)}
               detailId={Number(viewFindings.scheduler_detail_id)}
               caseName={viewFindings.case_name}
