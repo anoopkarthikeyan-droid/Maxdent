@@ -662,6 +662,8 @@ export function FindingsForm({
 
   const inputClass =
     "w-full rounded-md border border-slate-300 px-3 py-2 outline-none focus:border-slate-500"
+  const compactInputClass =
+    "w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm outline-none focus:border-slate-500"
   const trayTotals = trayArchTotals(form.trays)
   const totalTrays = trayTotals.upper + trayTotals.lower
 
@@ -1229,12 +1231,12 @@ export function FindingsForm({
             <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-700">
               Work and Tray Allocation
             </h3>
-            <div className="grid gap-4 md:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-4">
               <Field label="Section">
                 <select
                   value={form.section_id}
                   onChange={(e) => onSectionChange(e.target.value)}
-                  className={inputClass}
+                  className={compactInputClass}
                 >
                   <option value="">Select section</option>
                   {sections
@@ -1250,11 +1252,11 @@ export function FindingsForm({
                     ))}
                 </select>
               </Field>
-              <Field label="Work Name">
+              <Field label="Work Name" className="sm:col-span-2">
                 <select
                   value={form.billing_work_id}
                   onChange={(e) => patch({ billing_work_id: e.target.value })}
-                  className={inputClass}
+                  className={compactInputClass}
                   disabled={!form.section_id}
                 >
                   <option value="">
@@ -1278,7 +1280,7 @@ export function FindingsForm({
                 <select
                   value={form.quality_type_id}
                   onChange={(e) => patch({ quality_type_id: e.target.value })}
-                  className={inputClass}
+                  className={compactInputClass}
                 >
                   <option value="">Select quality</option>
                   {qualityTypes
