@@ -10,6 +10,7 @@ import {
   verifyCadCamFindings,
 } from "../api/cadCamFindings"
 import { listAccessories } from "../api/accessories"
+import { listQualityTypes } from "../api/qualityTypes"
 import { getScheduler } from "../api/schedulers"
 import { listSections } from "../api/sections"
 import { listTrayWorks } from "../api/trayWorks"
@@ -63,6 +64,7 @@ const emptyForm = {
   total_amount: "",
   section_id: "",
   billing_work_id: "",
+  quality_type_id: "",
   phases: [],
   trays: [],
   responses: [],
@@ -147,6 +149,7 @@ function fromData(data = {}) {
     total_amount: data.total_amount || "",
     section_id: "",
     billing_work_id: data.billing_work_id ? String(data.billing_work_id) : "",
+    quality_type_id: data.quality_type_id ? String(data.quality_type_id) : "",
     phases,
     trays,
     responses: mapResponses(data.responses || []),
@@ -645,6 +648,7 @@ export function FindingsForm({
   const [works, setWorks] = useState([])
   const [sections, setSections] = useState([])
   const [trayWorks, setTrayWorks] = useState([])
+  const [qualityTypes, setQualityTypes] = useState([])
   const [workApprovalStatus, setWorkApprovalStatus] = useState("Pending")
   const [verificationStatus, setVerificationStatus] = useState("Pending Verification")
   const [schedulerStatus, setSchedulerStatus] = useState("Active")
@@ -667,17 +671,20 @@ export function FindingsForm({
       setError("")
       setTab(initialTab)
       try {
-        const [data, workData, scheduler, sectionData, trayWorkData] = await Promise.all([
-          getCadCamFindings(schedulerId, detailId),
-          listWorks(""),
-          getScheduler(schedulerId),
-          listSections(""),
-          listTrayWorks(""),
-        ])
+        const [data, workData, scheduler, sectionData, trayWorkData, qualityData] =
+          await Promise.all([
+            getCadCamFindings(schedulerId, detailId),
+            listWorks(""),
+            getScheduler(schedulerId),
+            listSections(""),
+            listTrayWorks(""),
+            listQualityTypes(""),
+          ])
         setSchedulerStatus(scheduler?.status || "Active")
         setWorks(workData || [])
         setSections(sectionData || [])
         setTrayWorks(trayWorkData || [])
+        setQualityTypes(qualityData || [])
         setWorkNo(data.work_no || "")
         setExists(Boolean(data.exists))
         setWorkApprovalStatus(data.work_approval_status || "Pending")
@@ -843,6 +850,7 @@ export function FindingsForm({
       total_month: optional(form.total_month),
       total_amount: optional(form.total_amount),
       billing_work_id: form.billing_work_id ? Number(form.billing_work_id) : null,
+      quality_type_id: form.quality_type_id ? Number(form.quality_type_id) : null,
       trays: form.trays.flatMap((row) => {
         const upper = String(row.upper || "").trim()
         const lower = String(row.lower || "").trim()
@@ -1262,6 +1270,26 @@ export function FindingsForm({
                     .map((work) => (
                       <option key={work.work_id} value={work.work_id}>
                         {work.work_name}
+                      </option>
+                    ))}
+                </select>
+              </Field>
+              <Field label="Quality">
+                <select
+                  value={form.quality_type_id}
+                  onChange={(e) => patch({ quality_type_id: e.target.value })}
+                  className={inputClass}
+                >
+                  <option value="">Select quality</option>
+                  {qualityTypes
+                    .filter(
+                      (quality) =>
+                        quality.status === "Active" ||
+                        String(quality.quality_type_id) === String(form.quality_type_id),
+                    )
+                    .map((quality) => (
+                      <option key={quality.quality_type_id} value={quality.quality_type_id}>
+                        {quality.quality_name}
                       </option>
                     ))}
                 </select>
