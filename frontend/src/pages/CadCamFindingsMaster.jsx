@@ -677,6 +677,10 @@ export function FindingsForm({
   const [workRates, setWorkRates] = useState([])
   const [trayRates, setTrayRates] = useState([])
   const [distributionName, setDistributionName] = useState("")
+  const [serverWorkAmount, setServerWorkAmount] = useState(0)
+  const [serverTrayAmount, setServerTrayAmount] = useState(0)
+  const [serverFinalAmount, setServerFinalAmount] = useState(0)
+  const [findingsQualityName, setFindingsQualityName] = useState("")
   const [workApprovalStatus, setWorkApprovalStatus] = useState("Pending")
   const [verificationStatus, setVerificationStatus] = useState("Pending Verification")
   const [schedulerStatus, setSchedulerStatus] = useState("Active")
@@ -705,12 +709,12 @@ export function FindingsForm({
   const selectedQuality = qualityTypes.find(
     (quality) => String(quality.quality_type_id) === String(form.quality_type_id),
   )
-  const qualityLabel = selectedQuality?.quality_name || ""
-  const workAmount = pickQualityRate(
+  const qualityLabel = selectedQuality?.quality_name || findingsQualityName || ""
+  const clientWorkAmount = pickQualityRate(
     workRates.find((row) => String(row.work_id) === String(form.billing_work_id)),
     qualityLabel,
   )
-  const totalTrayAmount = form.trays.reduce((sum, row) => {
+  const clientTrayAmount = form.trays.reduce((sum, row) => {
     const qty = archCount(row.upper) + archCount(row.lower)
     if (!row.tray_work_id || qty <= 0) return sum
     const rate = pickQualityRate(
@@ -719,6 +723,9 @@ export function FindingsForm({
     )
     return sum + rate * qty
   }, 0)
+  // Prefer live client rates when loaded; otherwise use amounts from the findings API.
+  const workAmount = workRates.length ? clientWorkAmount : serverWorkAmount
+  const totalTrayAmount = trayRates.length ? clientTrayAmount : serverTrayAmount
   const finalAmount = Math.max(workAmount, totalTrayAmount)
 
   useEffect(() => {
@@ -733,7 +740,7 @@ export function FindingsForm({
       setWorkApprovalStatus("Pending")
       setVerificationStatus("Pending Verification")
       try {
-        const [data, workData, scheduler, sectionData, trayWorkData, qualityData, trayDistData] =
+        const [data, workData, scheduler, sectionData, trayWorkData, qualityData] =
           await Promise.all([
             getCadCamFindings(schedulerId, detailId),
             listWorks(""),
@@ -741,7 +748,6 @@ export function FindingsForm({
             listSections(""),
             listTrayWorks(""),
             listQualityTypes(""),
-            listTrayWorkDistributions(""),
           ])
         if (cancelled) return
         setSchedulerStatus(scheduler?.status || "Active")
@@ -759,32 +765,45 @@ export function FindingsForm({
           image: data.files?.image || [],
           video: data.files?.video || [],
         })
+        setFindingsQualityName(data.quality_type_name || "")
+        setServerWorkAmount(Number(data.work_amount) || 0)
+        setServerTrayAmount(Number(data.total_tray_amount) || 0)
+        setServerFinalAmount(Number(data.final_amount) || 0)
+        setDistributionName(data.distribution_name || "")
 
+        // Rate masters are optional; Summary already has server-computed amounts.
         let nextWorkRates = []
         let nextTrayRates = []
-        let nextDistributionName = ""
-        if (scheduler?.customer_id) {
-          try {
-            const customer = await getCustomer(scheduler.customer_id)
-            if (customer?.distribution_id) {
-              const distribution = await getDistribution(customer.distribution_id)
-              nextWorkRates = distribution?.details || []
-              nextDistributionName = distribution?.distribution_name || customer.distribution_name || ""
-              const trayDistribution = (trayDistData || []).find(
-                (row) => Number(row.distribution_id) === Number(customer.distribution_id),
-              )
-              nextTrayRates = trayDistribution?.details || []
-            }
-          } catch {
-            nextWorkRates = []
-            nextTrayRates = []
-            nextDistributionName = ""
+        let nextDistributionName = data.distribution_name || ""
+        const customerId = data.customer_id || scheduler?.customer_id
+        const distributionId = data.distribution_id
+        try {
+          const trayDistData = await listTrayWorkDistributions("").catch(() => [])
+          let resolvedDistributionId = distributionId
+          if (!resolvedDistributionId && customerId) {
+            const customer = await getCustomer(customerId)
+            resolvedDistributionId = customer?.distribution_id
+            nextDistributionName =
+              nextDistributionName || customer?.distribution_name || ""
           }
+          if (resolvedDistributionId) {
+            const distribution = await getDistribution(resolvedDistributionId)
+            nextWorkRates = distribution?.details || []
+            nextDistributionName =
+              distribution?.distribution_name || nextDistributionName
+            const trayDistribution = (trayDistData || []).find(
+              (row) =>
+                Number(row.distribution_id) === Number(resolvedDistributionId),
+            )
+            nextTrayRates = trayDistribution?.details || []
+          }
+        } catch {
+          // Keep server-computed Summary amounts when rate lookup fails.
         }
         if (!cancelled) {
           setWorkRates(nextWorkRates)
           setTrayRates(nextTrayRates)
-          setDistributionName(nextDistributionName)
+          if (nextDistributionName) setDistributionName(nextDistributionName)
         }
       } catch (err) {
         if (!cancelled) setError(err.message)
