@@ -6,7 +6,6 @@ import {
   listCadCaseStudies,
   listCreatedCadCases,
 } from "../api/cadCaseStudies"
-import { moveSchedulerToProduction } from "../api/schedulers"
 import { CAD_TAB_IDS, FindingsForm } from "./CadCamFindingsMaster"
 import CaseStudyPlanPage from "./CaseStudyPlanPage"
 
@@ -22,7 +21,6 @@ export default function CadCaseStudyMaster() {
   const [loading, setLoading] = useState(false)
   const [creatingId, setCreatingId] = useState(null)
   const [removingId, setRemovingId] = useState(null)
-  const [movingId, setMovingId] = useState(null)
   const [viewRow, setViewRow] = useState(null)
   const [viewFindings, setViewFindings] = useState(null)
   const [error, setError] = useState("")
@@ -79,27 +77,6 @@ export default function CadCaseStudyMaster() {
       setError(err.message)
     } finally {
       setRemovingId(null)
-    }
-  }
-
-  async function onMoveToProduction(row) {
-    if ((row.scheduler_status || "Active") === "Production") return
-    if (!window.confirm(`Move "${row.work_no}" to production?`)) return
-    setMovingId(row.scheduler_id)
-    setError("")
-    setMessage("")
-    try {
-      const moved = await moveSchedulerToProduction(row.scheduler_id)
-      setMessage(
-        moved?.work_mdo_code
-          ? `${row.work_no} moved to production. Work schedule ${moved.work_mdo_code} posted as Automatic.`
-          : `${row.work_no} moved to production.`,
-      )
-      await load(search)
-    } catch (err) {
-      setError(err.message)
-    } finally {
-      setMovingId(null)
     }
   }
 
@@ -252,16 +229,6 @@ export default function CadCaseStudyMaster() {
                           ? "Starting..."
                           : "Start Case Study"}
                       </button>
-                      {row.scheduler_status === "Production" ? null : (
-                        <button
-                          type="button"
-                          disabled={movingId === row.scheduler_id}
-                          onClick={() => onMoveToProduction(row)}
-                          className="ml-2 rounded-md border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-white disabled:opacity-60"
-                        >
-                          {movingId === row.scheduler_id ? "Moving..." : "Move to Production"}
-                        </button>
-                      )}
                     </td>
                   </tr>
                 ))
@@ -363,16 +330,6 @@ export default function CadCaseStudyMaster() {
                       >
                         {removingId === row.cad_plan_id ? "Removing..." : "Remove"}
                       </button>
-                      {row.scheduler_status === "Production" ? null : (
-                        <button
-                          type="button"
-                          disabled={movingId === row.scheduler_id}
-                          onClick={() => onMoveToProduction(row)}
-                          className="ml-2 rounded-md border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-white disabled:opacity-60"
-                        >
-                          {movingId === row.scheduler_id ? "Moving..." : "Move to Production"}
-                        </button>
-                      )}
                     </td>
                   </tr>
                 ))
