@@ -723,10 +723,11 @@ export function FindingsForm({
     )
     return sum + rate * qty
   }, 0)
-  // Prefer live client rates when loaded; otherwise use amounts from the findings API.
-  const workAmount = workRates.length ? clientWorkAmount : serverWorkAmount
-  const totalTrayAmount = trayRates.length ? clientTrayAmount : serverTrayAmount
-  const finalAmount = Math.max(workAmount, totalTrayAmount)
+  // Use the higher of live client rates and findings API amounts so a
+  // partial rate load cannot blank values the server already computed.
+  const workAmount = Math.max(clientWorkAmount, serverWorkAmount)
+  const totalTrayAmount = Math.max(clientTrayAmount, serverTrayAmount)
+  const finalAmount = Math.max(workAmount, totalTrayAmount, serverFinalAmount)
 
   useEffect(() => {
     let cancelled = false
