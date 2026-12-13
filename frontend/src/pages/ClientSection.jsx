@@ -218,6 +218,7 @@ export default function ClientSection() {
             onClick={(event) => event.stopPropagation()}
           >
             <FindingsForm
+              key={`client-view-${viewFindings.cad_plan_id}-${viewFindings.scheduler_id}`}
               readOnly
               editableTabIds={CLIENT_TAB_IDS}
               schedulerId={Number(viewFindings.scheduler_id)}

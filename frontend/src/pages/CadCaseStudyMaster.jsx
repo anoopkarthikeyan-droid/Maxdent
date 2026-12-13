@@ -419,6 +419,7 @@ export default function CadCaseStudyMaster() {
             onClick={(event) => event.stopPropagation()}
           >
             <FindingsForm
+              key={`cad-view-${viewFindings.cad_plan_id}-${viewFindings.scheduler_id}`}
               readOnly
               tabIds={CAD_TAB_IDS}
               schedulerId={Number(viewFindings.scheduler_id)}

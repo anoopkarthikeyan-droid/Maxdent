@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { useNavigate, useParams } from "react-router-dom"
+import { useLocation, useNavigate, useParams } from "react-router-dom"
 import {
   approveCadCamFindings,
   startCadCamProduction,
@@ -668,10 +668,16 @@ export function FindingsForm({
   const totalTrays = trayTotals.upper + trayTotals.lower
 
   useEffect(() => {
+    let cancelled = false
+
     async function load() {
       setLoading(true)
       setError("")
+      setMessage("")
       setTab(initialTab)
+      // Clear finalised UI until the fresh API status arrives (e.g. after Revert to CAD).
+      setWorkApprovalStatus("Pending")
+      setVerificationStatus("Pending Verification")
       try {
         const [data, workData, scheduler, sectionData, trayWorkData, qualityData] =
           await Promise.all([
@@ -682,6 +688,7 @@ export function FindingsForm({
             listTrayWorks(""),
             listQualityTypes(""),
           ])
+        if (cancelled) return
         setSchedulerStatus(scheduler?.status || "Active")
         setWorks(workData || [])
         setSections(sectionData || [])
@@ -698,12 +705,41 @@ export function FindingsForm({
           video: data.files?.video || [],
         })
       } catch (err) {
-        setError(err.message)
+        if (!cancelled) setError(err.message)
       } finally {
-        setLoading(false)
+        if (!cancelled) setLoading(false)
       }
     }
+
+    async function refreshFinaliseStatus() {
+      try {
+        const [data, scheduler] = await Promise.all([
+          getCadCamFindings(schedulerId, detailId),
+          getScheduler(schedulerId),
+        ])
+        if (cancelled) return
+        setWorkApprovalStatus(data.work_approval_status || "Pending")
+        setVerificationStatus(data.initial_verification_status || "Pending Verification")
+        setSchedulerStatus(scheduler?.status || "Active")
+        setExists(Boolean(data.exists))
+      } catch {
+        // Keep the form as-is if a background refresh fails.
+      }
+    }
+
     load()
+
+    function onVisible() {
+      if (document.visibilityState === "visible") refreshFinaliseStatus()
+    }
+    document.addEventListener("visibilitychange", onVisible)
+    window.addEventListener("focus", onVisible)
+
+    return () => {
+      cancelled = true
+      document.removeEventListener("visibilitychange", onVisible)
+      window.removeEventListener("focus", onVisible)
+    }
   }, [schedulerId, detailId, initialTab])
 
   useEffect(() => {
@@ -1712,6 +1748,7 @@ export function FindingsForm({
 
 export default function CadCamFindingsMaster() {
   const navigate = useNavigate()
+  const location = useLocation()
   const { schedulerId, detailId } = useParams()
 
   return (
@@ -1730,6 +1767,7 @@ export default function CadCamFindingsMaster() {
         </section>
       ) : (
         <FindingsForm
+          key={location.key}
           schedulerId={Number(schedulerId)}
           detailId={Number(detailId)}
           tabIds={CAD_TAB_IDS}
