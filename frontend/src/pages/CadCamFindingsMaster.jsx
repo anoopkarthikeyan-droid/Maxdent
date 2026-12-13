@@ -22,13 +22,12 @@ const emptyFiles = { image: [], video: [] }
 const TABS = [
   { id: "findings", label: "Findings" },
   { id: "files", label: "Files" },
-  { id: "main", label: "Main Work" },
   { id: "phases", label: "Work and Tray Allocation" },
   { id: "summary", label: "Summary" },
   { id: "responses", label: "Client Responses" },
   { id: "scheduler", label: "Scheduler" },
 ]
-export const CAD_TAB_IDS = ["findings", "files", "main", "phases"]
+export const CAD_TAB_IDS = ["findings", "files", "phases"]
 export const CLIENT_TAB_IDS = ["summary", "responses", "scheduler"]
 
 const FORWARD_OPTIONS = [
@@ -1261,98 +1260,83 @@ export function FindingsForm({
         </form>
           )}
 
-          {tab === "main" && (
-            <form
-              onSubmit={readOnly ? (event) => event.preventDefault() : onSubmit}
-              className="space-y-5"
-            >
-              <fieldset disabled={readOnly} className="min-w-0 space-y-5">
-                <div className="rounded-md border border-slate-200 p-4">
-                  <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-700">
-                    Main Work
-                  </h3>
-                  <div className="grid gap-3 sm:grid-cols-4">
-                    <Field label="Section">
-                      <select
-                        value={form.section_id}
-                        onChange={(e) => onSectionChange(e.target.value)}
-                        className={compactInputClass}
-                      >
-                        <option value="">Select section</option>
-                        {sections
-                          .filter(
-                            (section) =>
-                              section.status === "Active" ||
-                              String(section.section_id) === String(form.section_id),
-                          )
-                          .map((section) => (
-                            <option key={section.section_id} value={section.section_id}>
-                              {section.section_name}
-                            </option>
-                          ))}
-                      </select>
-                    </Field>
-                    <Field label="Work Name" className="sm:col-span-2">
-                      <select
-                        value={form.billing_work_id}
-                        onChange={(e) => patch({ billing_work_id: e.target.value })}
-                        className={compactInputClass}
-                        disabled={!form.section_id}
-                      >
-                        <option value="">
-                          {form.section_id ? "Select work" : "Select a section first"}
-                        </option>
-                        {works
-                          .filter(
-                            (work) =>
-                              String(work.section_id) === String(form.section_id) &&
-                              (work.status === "Active" ||
-                                String(work.work_id) === String(form.billing_work_id)),
-                          )
-                          .map((work) => (
-                            <option key={work.work_id} value={work.work_id}>
-                              {work.work_name}
-                            </option>
-                          ))}
-                      </select>
-                    </Field>
-                    <Field label="Quality">
-                      <select
-                        value={form.quality_type_id}
-                        onChange={(e) => patch({ quality_type_id: e.target.value })}
-                        className={compactInputClass}
-                      >
-                        <option value="">Select quality</option>
-                        {qualityTypes
-                          .filter(
-                            (quality) =>
-                              quality.status === "Active" ||
-                              String(quality.quality_type_id) ===
-                                String(form.quality_type_id),
-                          )
-                          .map((quality) => (
-                            <option
-                              key={quality.quality_type_id}
-                              value={quality.quality_type_id}
-                            >
-                              {quality.quality_name}
-                            </option>
-                          ))}
-                      </select>
-                    </Field>
-                  </div>
-                </div>
-              </fieldset>
-              {formActions()}
-            </form>
-          )}
-
           {tab === "phases" && (
         <form
           onSubmit={readOnly ? (event) => event.preventDefault() : onSubmit}
           className="space-y-5"
         >
           <fieldset disabled={readOnly} className="min-w-0 space-y-5">
+          <div className="rounded-md border border-slate-200 p-4">
+            <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-700">
+              Main Work
+            </h3>
+            <div className="grid gap-3 sm:grid-cols-4">
+              <Field label="Section">
+                <select
+                  value={form.section_id}
+                  onChange={(e) => onSectionChange(e.target.value)}
+                  className={compactInputClass}
+                >
+                  <option value="">Select section</option>
+                  {sections
+                    .filter(
+                      (section) =>
+                        section.status === "Active" ||
+                        String(section.section_id) === String(form.section_id),
+                    )
+                    .map((section) => (
+                      <option key={section.section_id} value={section.section_id}>
+                        {section.section_name}
+                      </option>
+                    ))}
+                </select>
+              </Field>
+              <Field label="Work Name" className="sm:col-span-2">
+                <select
+                  value={form.billing_work_id}
+                  onChange={(e) => patch({ billing_work_id: e.target.value })}
+                  className={compactInputClass}
+                  disabled={!form.section_id}
+                >
+                  <option value="">
+                    {form.section_id ? "Select work" : "Select a section first"}
+                  </option>
+                  {works
+                    .filter(
+                      (work) =>
+                        String(work.section_id) === String(form.section_id) &&
+                        (work.status === "Active" ||
+                          String(work.work_id) === String(form.billing_work_id)),
+                    )
+                    .map((work) => (
+                      <option key={work.work_id} value={work.work_id}>
+                        {work.work_name}
+                      </option>
+                    ))}
+                </select>
+              </Field>
+              <Field label="Quality">
+                <select
+                  value={form.quality_type_id}
+                  onChange={(e) => patch({ quality_type_id: e.target.value })}
+                  className={compactInputClass}
+                >
+                  <option value="">Select quality</option>
+                  {qualityTypes
+                    .filter(
+                      (quality) =>
+                        quality.status === "Active" ||
+                        String(quality.quality_type_id) === String(form.quality_type_id),
+                    )
+                    .map((quality) => (
+                      <option key={quality.quality_type_id} value={quality.quality_type_id}>
+                        {quality.quality_name}
+                      </option>
+                    ))}
+                </select>
+              </Field>
+            </div>
+          </div>
           <div className="rounded-md border border-slate-200 p-4">
             <div className="mb-3 flex items-center justify-between gap-2">
               <h3 className="text-sm font-semibold uppercase tracking-wide text-slate-700">
@@ -1775,7 +1759,7 @@ export default function CadCamFindingsMaster() {
       <div>
         <h1 className="text-2xl font-semibold text-slate-900">CAD CAM Findings</h1>
         <p className="mt-1 text-sm text-slate-500">
-          Enter findings, files, main work, and work and tray allocation for this work, then Finalise. Summary, client responses, and the schedule are handled in Client Section.
+          Enter findings, files, and work and tray allocation for this work, then Finalise. Summary, client responses, and the schedule are handled in Client Section.
         </p>
       </div>
 
