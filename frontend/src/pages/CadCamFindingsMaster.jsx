@@ -10,9 +10,12 @@ import {
   verifyCadCamFindings,
 } from "../api/cadCamFindings"
 import { listAccessories } from "../api/accessories"
+import { getCustomer } from "../api/customers"
+import { getDistribution } from "../api/distributions"
 import { listQualityTypes } from "../api/qualityTypes"
 import { getScheduler } from "../api/schedulers"
 import { listSections } from "../api/sections"
+import { listTrayWorkDistributions } from "../api/trayWorkDistributions"
 import { listTrayWorks } from "../api/trayWorks"
 import { listWorks } from "../api/works"
 
@@ -98,6 +101,28 @@ function trayArchTotals(trays = []) {
     },
     { upper: 0, lower: 0 },
   )
+}
+
+function money(value) {
+  const amount = Number(value)
+  if (!Number.isFinite(amount)) return "0.00"
+  return amount.toFixed(2)
+}
+
+function qualityRateField(qualityName) {
+  const name = String(qualityName || "")
+    .trim()
+    .toLowerCase()
+  if (name.includes("supreme plus")) return "supreme_plus_rate"
+  if (name.includes("supreme")) return "supreme_rate"
+  return "prime_rate"
+}
+
+function pickQualityRate(detail, qualityName) {
+  if (!detail) return 0
+  const field = qualityRateField(qualityName)
+  const amount = Number(detail[field] || 0)
+  return Number.isFinite(amount) ? amount : 0
 }
 
 function mapTrays(trays = []) {
@@ -649,6 +674,9 @@ export function FindingsForm({
   const [sections, setSections] = useState([])
   const [trayWorks, setTrayWorks] = useState([])
   const [qualityTypes, setQualityTypes] = useState([])
+  const [workRates, setWorkRates] = useState([])
+  const [trayRates, setTrayRates] = useState([])
+  const [distributionName, setDistributionName] = useState("")
   const [workApprovalStatus, setWorkApprovalStatus] = useState("Pending")
   const [verificationStatus, setVerificationStatus] = useState("Pending Verification")
   const [schedulerStatus, setSchedulerStatus] = useState("Active")
@@ -666,6 +694,32 @@ export function FindingsForm({
     "w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm outline-none focus:border-slate-500"
   const trayTotals = trayArchTotals(form.trays)
   const totalTrays = trayTotals.upper + trayTotals.lower
+  const selectedWork = works.find(
+    (work) => String(work.work_id) === String(form.billing_work_id),
+  )
+  const selectedSection =
+    sections.find((section) => String(section.section_id) === String(form.section_id)) ||
+    sections.find(
+      (section) => String(section.section_id) === String(selectedWork?.section_id || ""),
+    )
+  const selectedQuality = qualityTypes.find(
+    (quality) => String(quality.quality_type_id) === String(form.quality_type_id),
+  )
+  const qualityLabel = selectedQuality?.quality_name || ""
+  const workAmount = pickQualityRate(
+    workRates.find((row) => String(row.work_id) === String(form.billing_work_id)),
+    qualityLabel,
+  )
+  const totalTrayAmount = form.trays.reduce((sum, row) => {
+    const qty = archCount(row.upper) + archCount(row.lower)
+    if (!row.tray_work_id || qty <= 0) return sum
+    const rate = pickQualityRate(
+      trayRates.find((item) => String(item.tray_work_id) === String(row.tray_work_id)),
+      qualityLabel,
+    )
+    return sum + rate * qty
+  }, 0)
+  const finalAmount = Math.max(workAmount, totalTrayAmount)
 
   useEffect(() => {
     let cancelled = false
@@ -679,7 +733,7 @@ export function FindingsForm({
       setWorkApprovalStatus("Pending")
       setVerificationStatus("Pending Verification")
       try {
-        const [data, workData, scheduler, sectionData, trayWorkData, qualityData] =
+        const [data, workData, scheduler, sectionData, trayWorkData, qualityData, trayDistData] =
           await Promise.all([
             getCadCamFindings(schedulerId, detailId),
             listWorks(""),
@@ -687,6 +741,7 @@ export function FindingsForm({
             listSections(""),
             listTrayWorks(""),
             listQualityTypes(""),
+            listTrayWorkDistributions(""),
           ])
         if (cancelled) return
         setSchedulerStatus(scheduler?.status || "Active")
@@ -704,6 +759,33 @@ export function FindingsForm({
           image: data.files?.image || [],
           video: data.files?.video || [],
         })
+
+        let nextWorkRates = []
+        let nextTrayRates = []
+        let nextDistributionName = ""
+        if (scheduler?.customer_id) {
+          try {
+            const customer = await getCustomer(scheduler.customer_id)
+            if (customer?.distribution_id) {
+              const distribution = await getDistribution(customer.distribution_id)
+              nextWorkRates = distribution?.details || []
+              nextDistributionName = distribution?.distribution_name || customer.distribution_name || ""
+              const trayDistribution = (trayDistData || []).find(
+                (row) => Number(row.distribution_id) === Number(customer.distribution_id),
+              )
+              nextTrayRates = trayDistribution?.details || []
+            }
+          } catch {
+            nextWorkRates = []
+            nextTrayRates = []
+            nextDistributionName = ""
+          }
+        }
+        if (!cancelled) {
+          setWorkRates(nextWorkRates)
+          setTrayRates(nextTrayRates)
+          setDistributionName(nextDistributionName)
+        }
       } catch (err) {
         if (!cancelled) setError(err.message)
       } finally {
@@ -886,7 +968,8 @@ export function FindingsForm({
       total_trays_upper: String(trayTotals.upper),
       total_trays_lower: String(trayTotals.lower),
       total_month: optional(form.total_month),
-      total_amount: optional(form.total_amount),
+      // Store the current Final Amount for later approval locking.
+      total_amount: money(finalAmount),
       billing_work_id: form.billing_work_id ? Number(form.billing_work_id) : null,
       quality_type_id: form.quality_type_id ? Number(form.quality_type_id) : null,
       trays: form.trays.flatMap((row) => {
@@ -1665,7 +1748,43 @@ export function FindingsForm({
                 <span className="font-medium text-slate-800">
                   {verificationStatus === "Verified" ? "Verified" : "Pending Verification"}
                 </span>
+                {distributionName ? (
+                  <span className="ml-2 text-slate-500">
+                    · Distribution {distributionName}
+                  </span>
+                ) : null}
               </p>
+              <div className="rounded-md border border-slate-200 p-4">
+                <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-700">
+                  Main Work
+                </h3>
+                <div className="grid gap-4 md:grid-cols-3">
+                  <Field label="Section">
+                    <input
+                      type="text"
+                      readOnly
+                      value={selectedSection?.section_name || "—"}
+                      className={`${inputClass} bg-slate-50`}
+                    />
+                  </Field>
+                  <Field label="Work Name">
+                    <input
+                      type="text"
+                      readOnly
+                      value={selectedWork?.work_name || "—"}
+                      className={`${inputClass} bg-slate-50`}
+                    />
+                  </Field>
+                  <Field label="Quality Type">
+                    <input
+                      type="text"
+                      readOnly
+                      value={qualityLabel || "—"}
+                      className={`${inputClass} bg-slate-50`}
+                    />
+                  </Field>
+                </div>
+              </div>
               <fieldset disabled={locked("summary")} className="min-w-0">
               <div className="grid gap-4 md:grid-cols-2">
                 <Field label="Total Trays">
@@ -1701,44 +1820,37 @@ export function FindingsForm({
                     className={inputClass}
                   />
                 </Field>
-                <Field label="Total Amount">
+                <Field label="Work Amount">
                   <input
                     type="text"
-                    maxLength={50}
-                    value={form.total_amount}
-                    onChange={(e) => patch({ total_amount: e.target.value })}
-                    className={inputClass}
+                    readOnly
+                    value={money(workAmount)}
+                    className={`${inputClass} bg-slate-50`}
                   />
                 </Field>
-                <Field label="Billing Work Name">
-                  <select
-                    value={form.billing_work_id}
-                    onChange={(e) => {
-                      const selected = works.find(
-                        (work) => String(work.work_id) === e.target.value,
-                      )
-                      patch({
-                        billing_work_id: e.target.value,
-                        section_id: selected?.section_id ? String(selected.section_id) : "",
-                      })
-                    }}
-                    className={inputClass}
-                  >
-                    <option value="">Select</option>
-                    {works
-                      .filter(
-                        (work) =>
-                          work.status === "Active" ||
-                          String(work.work_id) === String(form.billing_work_id),
-                      )
-                      .map((work) => (
-                      <option key={work.work_id} value={work.work_id}>
-                        {work.work_name}
-                      </option>
-                    ))}
-                  </select>
+                <Field label="Total Tray Amount">
+                  <input
+                    type="text"
+                    readOnly
+                    value={money(totalTrayAmount)}
+                    className={`${inputClass} bg-slate-50`}
+                  />
+                </Field>
+                <Field label="Final Amount" className="md:col-span-2">
+                  <input
+                    type="text"
+                    readOnly
+                    value={money(finalAmount)}
+                    className={`${inputClass} bg-slate-50 font-medium`}
+                  />
                 </Field>
               </div>
+              <p className="mt-3 text-xs text-slate-500">
+                Work Amount uses the customer distribution rate for the main work and
+                quality. Total Tray Amount is each tray work rate × tray qty (upper +
+                lower), using the same quality and distribution. Final Amount is the
+                higher of the two. Approval to lock Final Amount will be added later.
+              </p>
               </fieldset>
               {formActions(true, !locked("summary"), false, !locked("summary"))}
             </form>
