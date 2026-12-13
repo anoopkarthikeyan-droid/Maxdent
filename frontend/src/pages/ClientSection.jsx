@@ -47,9 +47,20 @@ export default function ClientSection() {
   }
 
   async function onRevert(row) {
+    if ((row.verification_status || "") === "Verified") {
+      setError(
+        `${row.case_name} (${row.work_no}) is already verified, so it cannot be reverted to CAD.`,
+      )
+      setMessage("")
+      return
+    }
+    const productionNote =
+      (row.scheduler_status || "") === "Production"
+        ? " The study will return from Production to Active so Finalise is available again in Case Study."
+        : ""
     if (
       !window.confirm(
-        `Revert ${row.case_name} (${row.work_no}) to CAD? Finalisation is revoked and CAD can edit the findings again.`,
+        `Revert ${row.case_name} (${row.work_no}) to CAD? Finalisation is revoked and CAD can edit the findings again.${productionNote}`,
       )
     )
       return
@@ -58,7 +69,9 @@ export default function ClientSection() {
     setMessage("")
     try {
       await revertCadCamFindings(row.scheduler_id, row.scheduler_detail_id)
-      setMessage(`${row.case_name} (${row.work_no}) reverted to CAD.`)
+      setMessage(
+        `${row.case_name} (${row.work_no}) reverted to CAD. Open Add Findings → Work and Tray Allocation to Finalise again.`,
+      )
       await load(search)
     } catch (err) {
       setError(err.message)
@@ -190,7 +203,15 @@ export default function ClientSection() {
                       </button>
                       <button
                         type="button"
-                        disabled={revertingId === row.cad_plan_id}
+                        disabled={
+                          revertingId === row.cad_plan_id ||
+                          (row.verification_status || "") === "Verified"
+                        }
+                        title={
+                          (row.verification_status || "") === "Verified"
+                            ? "Already verified — cannot revert to CAD"
+                            : "Revoke finalisation so CAD can edit again"
+                        }
                         onClick={() => onRevert(row)}
                         className="ml-2 rounded-md border border-red-300 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-60"
                       >

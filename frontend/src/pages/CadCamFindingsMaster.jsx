@@ -1052,15 +1052,18 @@ export function FindingsForm({
         {showApproval ? (
           <button
             type="button"
-            disabled={approving || saving || workApprovalStatus === "Approved"}
+            disabled={
+              approving || saving || String(workApprovalStatus || "").trim() === "Approved"
+            }
             onClick={onWorkApproval}
             className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-60"
           >
             {approving
               ? "Finalising..."
-              : workApprovalStatus === "Approved"
+              : String(workApprovalStatus || "").trim() === "Approved"
                 ? "Finalised"
-                : "Finalise"}
+                : "Finalise"
+            }
           </button>
         ) : null}
         {showVerify ? (
