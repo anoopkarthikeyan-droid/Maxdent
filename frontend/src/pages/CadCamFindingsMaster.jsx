@@ -210,6 +210,19 @@ function phaseName(phaseNo) {
   return `Phase ${phaseNo}`
 }
 
+function emptyPhase(phaseNo) {
+  return {
+    phase_no: phaseNo,
+    phase_name: phaseName(phaseNo),
+    trays_upper_count: "",
+    trays_lower_count: "",
+    amount: "",
+    scheduled_date: "",
+    case_study_required: false,
+    items: [],
+  }
+}
+
 function mapPhases(phases = []) {
   return phases.slice(0, MAX_PHASES).map((row, index) => ({
     phase_no: index + 1,
@@ -218,6 +231,7 @@ function mapPhases(phases = []) {
     trays_lower_count: String(row.trays_lower_count ?? ""),
     amount: formatAmount(row.amount),
     scheduled_date: row.scheduled_date ? String(row.scheduled_date).slice(0, 10) : "",
+    case_study_required: Boolean(row.case_study_required),
     items: (row.items || []).map((item) => ({
       item_kind: item.item_kind === "other" ? "other" : "accessory",
       accessory_id: item.accessory_id || null,
@@ -226,6 +240,40 @@ function mapPhases(phases = []) {
       free_of_cost: Boolean(item.free_of_cost),
     })),
   }))
+}
+
+function renumberPhases(phases = []) {
+  return phases.map((row, index) => ({
+    ...row,
+    phase_no: index + 1,
+    phase_name: phaseName(index + 1),
+  }))
+}
+
+function splitFinalAmountAcrossPhases(phases, finalAmountValue) {
+  const total = Math.max(0, Number(finalAmountValue) || 0)
+  const rows = phases || []
+  const count = rows.length
+  if (!count) return rows
+  const weights = rows.map((row) => {
+    const upper = Number.parseInt(row.trays_upper_count || "0", 10) || 0
+    const lower = Number.parseInt(row.trays_lower_count || "0", 10) || 0
+    return Math.max(0, upper + lower)
+  })
+  const weightSum = weights.reduce((sum, value) => sum + value, 0)
+  let allocated = 0
+  return rows.map((row, index) => {
+    let share = 0
+    if (index === count - 1) {
+      share = Math.round((total - allocated) * 100) / 100
+    } else if (weightSum > 0) {
+      share = Math.round(((total * weights[index]) / weightSum) * 100) / 100
+    } else {
+      share = Math.round((total / count) * 100) / 100
+    }
+    allocated = Math.round((allocated + share) * 100) / 100
+    return { ...row, amount: share.toFixed(2) }
+  })
 }
 
 function formatAmount(value) {
@@ -249,12 +297,13 @@ function Field({ label, className = "", children }) {
   )
 }
 
-function CheckField({ label, checked, onChange, className = "" }) {
+function CheckField({ label, checked, onChange, className = "", disabled = false }) {
   return (
     <label className={`flex items-center gap-2 pb-1 text-sm ${className}`}>
       <input
         type="checkbox"
         checked={checked}
+        disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}
         className="h-4 w-4 shrink-0 rounded border-slate-300"
       />
@@ -413,6 +462,8 @@ function PhaseScheduleCard({
   readOnly,
   inputClass,
   onChange,
+  onRemove,
+  isLast = false,
   startProduction = false,
   starting = false,
   onStartProduction,
@@ -473,7 +524,7 @@ function PhaseScheduleCard({
 
   return (
     <div className="rounded-md border border-slate-200 p-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h3 className="text-sm font-semibold text-slate-800">
             {phase.phase_name || phaseName(phase.phase_no)}
@@ -489,18 +540,73 @@ function PhaseScheduleCard({
             </button>
           ) : null}
         </div>
-        <label className="block text-sm">
-          <span className="mb-1 block font-medium text-slate-700">Completion date</span>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="block text-sm">
+            <span className="mb-1 block font-medium text-slate-700">Completion date</span>
+            <input
+              type="date"
+              value={phase.scheduled_date || ""}
+              disabled={readOnly}
+              onChange={(event) => onChange({ scheduled_date: event.target.value })}
+              className={inputClass}
+            />
+          </label>
+          {readOnly || !onRemove ? null : (
+            <button
+              type="button"
+              onClick={onRemove}
+              className="rounded border border-red-200 px-2.5 py-2 text-xs text-red-700 hover:bg-red-50"
+            >
+              Remove phase
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="mt-4 grid gap-3 sm:grid-cols-4">
+        <Field label="Upper trays">
           <input
-            type="date"
-            value={phase.scheduled_date || ""}
+            type="number"
+            min="0"
+            value={phase.trays_upper_count}
             disabled={readOnly}
-            onChange={(event) => onChange({ scheduled_date: event.target.value })}
+            onChange={(event) => onChange({ trays_upper_count: event.target.value })}
             className={inputClass}
           />
-        </label>
+        </Field>
+        <Field label="Lower trays">
+          <input
+            type="number"
+            min="0"
+            value={phase.trays_lower_count}
+            disabled={readOnly}
+            onChange={(event) => onChange({ trays_lower_count: event.target.value })}
+            className={inputClass}
+          />
+        </Field>
+        <Field label="Phase amount">
+          <input
+            type="text"
+            inputMode="decimal"
+            value={phase.amount}
+            disabled={readOnly}
+            onChange={(event) => onChange({ amount: event.target.value })}
+            className={inputClass}
+          />
+        </Field>
+        <div className="flex items-end">
+          {isLast ? (
+            <p className="pb-2 text-xs text-slate-500">Last phase — no next case study flag.</p>
+          ) : (
+            <CheckField
+              label="Case study needed before next phase"
+              checked={Boolean(phase.case_study_required)}
+              disabled={readOnly}
+              onChange={(checked) => onChange({ case_study_required: checked })}
+            />
+          )}
+        </div>
       </div>
-      <p className="mt-3 text-xs font-medium uppercase tracking-wide text-slate-500">
+      <p className="mt-4 text-xs font-medium uppercase tracking-wide text-slate-500">
         Items besides trays
       </p>
       {items.length === 0 ? (
@@ -732,6 +838,18 @@ export function FindingsForm({
     totalTrayAmount,
     serverFinalAmount,
   )
+  const finalAmountValue =
+    Number.parseFloat(String(form.total_amount || "").trim()) ||
+    suggestedFinalAmount
+  const phaseTrayTotals = form.phases.reduce(
+    (totals, row) => {
+      totals.upper += Number.parseInt(row.trays_upper_count || "0", 10) || 0
+      totals.lower += Number.parseInt(row.trays_lower_count || "0", 10) || 0
+      totals.amount += Number.parseFloat(row.amount || "0") || 0
+      return totals
+    },
+    { upper: 0, lower: 0, amount: 0 },
+  )
 
   useEffect(() => {
     let cancelled = false
@@ -940,6 +1058,35 @@ export function FindingsForm({
     }))
   }
 
+  function addPhase() {
+    setForm((prev) => {
+      if (prev.phases.length >= MAX_PHASES) return prev
+      return {
+        ...prev,
+        phases: renumberPhases([...prev.phases, emptyPhase(prev.phases.length + 1)]),
+      }
+    })
+  }
+
+  function removePhase(index) {
+    setForm((prev) => ({
+      ...prev,
+      phases: renumberPhases(prev.phases.filter((_, rowIndex) => rowIndex !== index)),
+    }))
+  }
+
+  function splitPhaseAmounts() {
+    setForm((prev) => {
+      const amountSource =
+        Number.parseFloat(String(prev.total_amount || "").trim()) ||
+        suggestedFinalAmount
+      return {
+        ...prev,
+        phases: splitFinalAmountAcrossPhases(prev.phases, amountSource),
+      }
+    })
+  }
+
   async function onUpload(kind, fileList) {
     if (!fileList?.length) return
     setUploading(kind)
@@ -1028,6 +1175,7 @@ export function FindingsForm({
         trays_lower_count: Number.parseInt(row.trays_lower_count || "0", 10) || 0,
         amount: Number.parseFloat(row.amount || "0") || 0,
         scheduled_date: row.scheduled_date || null,
+        case_study_required: Boolean(row.case_study_required) && index < form.phases.length - 1,
         items: (row.items || []).map((item) => ({
           item_kind: item.item_kind === "other" ? "other" : "accessory",
           accessory_id: item.accessory_id || null,
@@ -1738,28 +1886,82 @@ export function FindingsForm({
                 <span className="font-medium text-slate-800">{schedulerStatus}</span>
               </p>
               <p className="text-sm text-slate-600">
-                For each phase, set the completion date and the accessories or other
-                items to send besides the trays. Leave Free of cost unchecked to charge
-                the accessory amount. Check it only when this phase gives the item free.
-                Completion dates are kept for alarms later.
+                Split the tray allocation and Final Amount into phases. Set Upper/Lower
+                trays and phase amount on each phase, and flag when a case study is needed
+                before the next phase. Completion dates and accessories work as before.
               </p>
+              <div className="rounded-md border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
+                <div className="grid gap-2 sm:grid-cols-3">
+                  <p>
+                    Final Amount:{" "}
+                    <span className="font-medium">{money(finalAmountValue)}</span>
+                  </p>
+                  <p>
+                    Trays Upper:{" "}
+                    <span className="font-medium">{trayTotals.upper}</span>
+                    {" · allocated "}
+                    <span className="font-medium">{phaseTrayTotals.upper}</span>
+                  </p>
+                  <p>
+                    Trays Lower:{" "}
+                    <span className="font-medium">{trayTotals.lower}</span>
+                    {" · allocated "}
+                    <span className="font-medium">{phaseTrayTotals.lower}</span>
+                  </p>
+                </div>
+                <p className="mt-2">
+                  Phase amounts total:{" "}
+                  <span className="font-medium">{money(phaseTrayTotals.amount)}</span>
+                  {Math.abs(phaseTrayTotals.amount - finalAmountValue) > 0.009 ? (
+                    <span className="ml-2 text-amber-700">
+                      (differs from Final Amount)
+                    </span>
+                  ) : null}
+                </p>
+              </div>
+              {locked("scheduler") ? null : (
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={addPhase}
+                    disabled={form.phases.length >= MAX_PHASES}
+                    className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                  >
+                    Add Phase
+                  </button>
+                  <button
+                    type="button"
+                    onClick={splitPhaseAmounts}
+                    disabled={form.phases.length === 0}
+                    className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                  >
+                    Split Final Amount
+                  </button>
+                </div>
+              )}
               {form.phases.length === 0 ? (
                 <p className="text-sm text-slate-500">
-                  No schedule phases are saved for this work.
+                  {locked("scheduler")
+                    ? "No schedule phases are saved for this work."
+                    : "No phases yet. Click Add Phase to split trays and amount."}
                 </p>
               ) : (
                 form.phases.map((phase, index) => (
                   <PhaseScheduleCard
-                    key={phase.phase_no}
+                    key={`phase-${phase.phase_no}-${index}`}
                     phase={phase}
                     accessories={accessories}
                     readOnly={locked("scheduler")}
                     inputClass={inputClass}
+                    isLast={index === form.phases.length - 1}
                     startProduction={
                       index === 0 && schedulerStatus !== "Production" && !locked("scheduler")
                     }
                     starting={movingToProduction}
                     onStartProduction={onStartProduction}
+                    onRemove={
+                      locked("scheduler") ? undefined : () => removePhase(index)
+                    }
                     onChange={(updates) =>
                       setForm((prev) => ({
                         ...prev,
