@@ -826,14 +826,15 @@ export function FindingsForm({
   // partial rate load cannot blank values the server already computed.
   const workAmount = Math.max(clientWorkAmount, serverWorkAmount)
   const totalTrayAmount = Math.max(clientTrayAmount, serverTrayAmount)
-  const suggestedFinalAmount = Math.max(
-    workAmount,
-    totalTrayAmount,
-    serverFinalAmount,
-  )
-  const finalAmountValue =
-    Number.parseFloat(String(form.total_amount || "").trim()) ||
-    suggestedFinalAmount
+  // Final Amount is the work amount for billing/phases — default from Work
+  // Amount only (never max with tray / API final_amount which is max(work,tray)).
+  const suggestedFinalAmount = workAmount
+  const parsedFinalAmount = Number.parseFloat(String(form.total_amount || "").trim())
+  const finalAmountValue = Number.isFinite(parsedFinalAmount)
+    ? parsedFinalAmount
+    : suggestedFinalAmount
+  // Work Amount display follows the editable Final Amount once set.
+  const displayedWorkAmount = finalAmountValue
   const phaseTrayTotals = form.phases.reduce(
     (totals, row) => {
       totals.upper += Number.parseInt(row.trays_upper_count || "0", 10) || 0
@@ -959,14 +960,14 @@ export function FindingsForm({
     }
   }, [schedulerId, detailId, initialTab])
 
-  // Seed editable Final Amount from the computed suggestion when empty.
+  // Seed editable Final Amount from Work Amount when empty (not tray max).
   useEffect(() => {
-    if (!suggestedFinalAmount) return
+    if (!workAmount) return
     setForm((prev) => {
       if (String(prev.total_amount || "").trim()) return prev
-      return { ...prev, total_amount: money(suggestedFinalAmount) }
+      return { ...prev, total_amount: money(workAmount) }
     })
-  }, [suggestedFinalAmount])
+  }, [workAmount])
 
   useEffect(() => {
     let cancelled = false
@@ -1070,9 +1071,9 @@ export function FindingsForm({
 
   function splitPhaseAmounts() {
     setForm((prev) => {
-      const amountSource =
-        Number.parseFloat(String(prev.total_amount || "").trim()) ||
-        suggestedFinalAmount
+      const parsed = Number.parseFloat(String(prev.total_amount || "").trim())
+      // Always split the editable Final Amount (= work amount), never tray max.
+      const amountSource = Number.isFinite(parsed) ? parsed : workAmount
       return {
         ...prev,
         phases: splitFinalAmountAcrossPhases(prev.phases, amountSource),
@@ -1141,9 +1142,8 @@ export function FindingsForm({
       total_trays_upper: String(trayTotals.upper),
       total_trays_lower: String(trayTotals.lower),
       total_month: optional(form.total_month),
-      // Persist the editable Final Amount (falls back to the computed suggestion).
-      total_amount:
-        optional(form.total_amount) || money(suggestedFinalAmount),
+      // Persist the editable Final Amount (= work amount for phases).
+      total_amount: optional(form.total_amount) || money(workAmount),
       billing_work_id: form.billing_work_id ? Number(form.billing_work_id) : null,
       quality_type_id: form.quality_type_id ? Number(form.quality_type_id) : null,
       trays: form.trays.flatMap((row) => {
@@ -1879,16 +1879,17 @@ export function FindingsForm({
                 <span className="font-medium text-slate-800">{schedulerStatus}</span>
               </p>
               <p className="text-sm text-slate-600">
-                Final Amount is the work amount. Split it evenly across phases with
-                Split Final Amount (not by tray counts). Allocate Upper/Lower trays per
-                phase separately, and flag when a case study is needed before the next
-                phase. Completion dates and accessories work as before.
+                Work Amount here is the editable Final Amount from Summary. Split it
+                evenly across phases with Split Final Amount (not by tray counts).
+                Allocate Upper/Lower trays per phase separately, and flag when a case
+                study is needed before the next phase. Completion dates and accessories
+                work as before.
               </p>
               <div className="rounded-md border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
                 <div className="grid gap-2 sm:grid-cols-3">
                   <p>
-                    Final Amount (work):{" "}
-                    <span className="font-medium">{money(finalAmountValue)}</span>
+                    Work Amount (Final Amount):{" "}
+                    <span className="font-medium">{money(displayedWorkAmount)}</span>
                   </p>
                   <p>
                     Trays Upper:{" "}
@@ -1906,9 +1907,9 @@ export function FindingsForm({
                 <p className="mt-2">
                   Phase amounts total:{" "}
                   <span className="font-medium">{money(phaseTrayTotals.amount)}</span>
-                  {Math.abs(phaseTrayTotals.amount - finalAmountValue) > 0.009 ? (
+                  {Math.abs(phaseTrayTotals.amount - displayedWorkAmount) > 0.009 ? (
                     <span className="ml-2 text-amber-700">
-                      (differs from Final Amount)
+                      (differs from Work Amount / Final Amount)
                     </span>
                   ) : null}
                 </p>
@@ -2057,7 +2058,7 @@ export function FindingsForm({
                     className={inputClass}
                   />
                 </Field>
-                <Field label="Work Amount">
+                <Field label="Distribution Work Rate">
                   <input
                     type="text"
                     readOnly
@@ -2073,7 +2074,7 @@ export function FindingsForm({
                     className={`${inputClass} bg-slate-50`}
                   />
                 </Field>
-                <Field label="Final Amount" className="md:col-span-2">
+                <Field label="Work Amount (Final Amount)" className="md:col-span-2">
                   <input
                     type="text"
                     maxLength={50}
@@ -2091,10 +2092,11 @@ export function FindingsForm({
                 </Field>
               </div>
               <p className="mt-3 text-xs text-slate-500">
-                Work Amount and Total Tray Amount come from the customer distribution
-                rates (work/tray work × quality). Final Amount defaults to the higher
-                of the two and can be edited before verification. Use Update to save,
-                then Verified (saves again, then marks verified).
+                Distribution Work Rate and Total Tray Amount come from customer
+                distribution rates (work/tray × quality). Work Amount (Final Amount)
+                defaults to the distribution work rate (not the tray total), is editable,
+                and is what Scheduler splits across phases. Use Update to save, then
+                Verified (saves again, then marks verified).
               </p>
               </fieldset>
               {formActions(true, !locked("summary"), false, !locked("summary"))}
