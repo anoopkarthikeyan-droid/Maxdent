@@ -727,7 +727,11 @@ export function FindingsForm({
   // partial rate load cannot blank values the server already computed.
   const workAmount = Math.max(clientWorkAmount, serverWorkAmount)
   const totalTrayAmount = Math.max(clientTrayAmount, serverTrayAmount)
-  const finalAmount = Math.max(workAmount, totalTrayAmount, serverFinalAmount)
+  const suggestedFinalAmount = Math.max(
+    workAmount,
+    totalTrayAmount,
+    serverFinalAmount,
+  )
 
   useEffect(() => {
     let cancelled = false
@@ -843,6 +847,15 @@ export function FindingsForm({
       window.removeEventListener("focus", onVisible)
     }
   }, [schedulerId, detailId, initialTab])
+
+  // Seed editable Final Amount from the computed suggestion when empty.
+  useEffect(() => {
+    if (!suggestedFinalAmount) return
+    setForm((prev) => {
+      if (String(prev.total_amount || "").trim()) return prev
+      return { ...prev, total_amount: money(suggestedFinalAmount) }
+    })
+  }, [suggestedFinalAmount])
 
   useEffect(() => {
     let cancelled = false
@@ -988,8 +1001,9 @@ export function FindingsForm({
       total_trays_upper: String(trayTotals.upper),
       total_trays_lower: String(trayTotals.lower),
       total_month: optional(form.total_month),
-      // Store the current Final Amount for later approval locking.
-      total_amount: money(finalAmount),
+      // Persist the editable Final Amount (falls back to the computed suggestion).
+      total_amount:
+        optional(form.total_amount) || money(suggestedFinalAmount),
       billing_work_id: form.billing_work_id ? Number(form.billing_work_id) : null,
       quality_type_id: form.quality_type_id ? Number(form.quality_type_id) : null,
       trays: form.trays.flatMap((row) => {
@@ -1038,6 +1052,13 @@ export function FindingsForm({
     setVerificationStatus(data.initial_verification_status || "Pending Verification")
     setResponseDraft(emptyResponse())
     setForm(withSection(fromData(data), works))
+    if (data.quality_type_name) setFindingsQualityName(data.quality_type_name)
+    if (data.work_amount != null) setServerWorkAmount(Number(data.work_amount) || 0)
+    if (data.total_tray_amount != null) {
+      setServerTrayAmount(Number(data.total_tray_amount) || 0)
+    }
+    if (data.final_amount != null) setServerFinalAmount(Number(data.final_amount) || 0)
+    if (data.distribution_name) setDistributionName(data.distribution_name)
     setFiles({
       image: data.files?.image || files.image,
       video: data.files?.video || files.video,
@@ -1859,17 +1880,25 @@ export function FindingsForm({
                 <Field label="Final Amount" className="md:col-span-2">
                   <input
                     type="text"
-                    readOnly
-                    value={money(finalAmount)}
-                    className={`${inputClass} bg-slate-50 font-medium`}
+                    maxLength={50}
+                    readOnly={
+                      locked("summary") || verificationStatus === "Verified"
+                    }
+                    value={form.total_amount}
+                    onChange={(e) => patch({ total_amount: e.target.value })}
+                    className={`${inputClass} font-medium${
+                      locked("summary") || verificationStatus === "Verified"
+                        ? " bg-slate-50"
+                        : ""
+                    }`}
                   />
                 </Field>
               </div>
               <p className="mt-3 text-xs text-slate-500">
-                Work Amount uses the customer distribution rate for the main work and
-                quality. Total Tray Amount is each tray work rate × tray qty (upper +
-                lower), using the same quality and distribution. Final Amount is the
-                higher of the two. Approval to lock Final Amount will be added later.
+                Work Amount and Total Tray Amount come from the customer distribution
+                rates (work/tray work × quality). Final Amount defaults to the higher
+                of the two and can be edited before verification. Use Update to save,
+                then Verified (saves again, then marks verified).
               </p>
               </fieldset>
               {formActions(true, !locked("summary"), false, !locked("summary"))}
