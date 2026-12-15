@@ -251,26 +251,19 @@ function renumberPhases(phases = []) {
 }
 
 function splitFinalAmountAcrossPhases(phases, finalAmountValue) {
+  // Final Amount is the work amount: split it evenly across phases
+  // (not by tray counts). Last phase absorbs rounding remainder.
   const total = Math.max(0, Number(finalAmountValue) || 0)
   const rows = phases || []
   const count = rows.length
   if (!count) return rows
-  const weights = rows.map((row) => {
-    const upper = Number.parseInt(row.trays_upper_count || "0", 10) || 0
-    const lower = Number.parseInt(row.trays_lower_count || "0", 10) || 0
-    return Math.max(0, upper + lower)
-  })
-  const weightSum = weights.reduce((sum, value) => sum + value, 0)
+  const evenShare = Math.round((total / count) * 100) / 100
   let allocated = 0
   return rows.map((row, index) => {
-    let share = 0
-    if (index === count - 1) {
-      share = Math.round((total - allocated) * 100) / 100
-    } else if (weightSum > 0) {
-      share = Math.round(((total * weights[index]) / weightSum) * 100) / 100
-    } else {
-      share = Math.round((total / count) * 100) / 100
-    }
+    const share =
+      index === count - 1
+        ? Math.round((total - allocated) * 100) / 100
+        : evenShare
     allocated = Math.round((allocated + share) * 100) / 100
     return { ...row, amount: share.toFixed(2) }
   })
@@ -1886,14 +1879,15 @@ export function FindingsForm({
                 <span className="font-medium text-slate-800">{schedulerStatus}</span>
               </p>
               <p className="text-sm text-slate-600">
-                Split the tray allocation and Final Amount into phases. Set Upper/Lower
-                trays and phase amount on each phase, and flag when a case study is needed
-                before the next phase. Completion dates and accessories work as before.
+                Final Amount is the work amount. Split it evenly across phases with
+                Split Final Amount (not by tray counts). Allocate Upper/Lower trays per
+                phase separately, and flag when a case study is needed before the next
+                phase. Completion dates and accessories work as before.
               </p>
               <div className="rounded-md border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
                 <div className="grid gap-2 sm:grid-cols-3">
                   <p>
-                    Final Amount:{" "}
+                    Final Amount (work):{" "}
                     <span className="font-medium">{money(finalAmountValue)}</span>
                   </p>
                   <p>
