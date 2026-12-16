@@ -1904,15 +1904,22 @@ export function FindingsForm({
                     <span className="font-medium">{phaseTrayTotals.lower}</span>
                   </p>
                 </div>
-                <p className="mt-2">
-                  Phase amounts total:{" "}
-                  <span className="font-medium">{money(phaseTrayTotals.amount)}</span>
-                  {Math.abs(phaseTrayTotals.amount - displayedWorkAmount) > 0.009 ? (
-                    <span className="ml-2 text-amber-700">
-                      (differs from Work Amount / Final Amount)
-                    </span>
-                  ) : null}
-                </p>
+                <div className="mt-2 grid gap-2 sm:grid-cols-3">
+                  <p>
+                    Work Distribution Rate:{" "}
+                    <span className="font-medium">{money(workAmount)}</span>
+                  </p>
+                  <p>
+                    Total Tray Amount:{" "}
+                    <span className="font-medium">{money(totalTrayAmount)}</span>
+                  </p>
+                </div>
+                {Math.abs(phaseTrayTotals.amount - displayedWorkAmount) > 0.009 ? (
+                  <p className="mt-2 text-amber-700">
+                    Phase amounts total {money(phaseTrayTotals.amount)} differs from
+                    Work Amount (Final Amount) {money(displayedWorkAmount)}.
+                  </p>
+                ) : null}
               </div>
               {locked("scheduler") ? null : (
                 <div className="flex flex-wrap gap-2">
