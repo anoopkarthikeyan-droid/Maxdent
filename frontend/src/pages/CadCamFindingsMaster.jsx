@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
 import {
   approveCadCamFindings,
@@ -815,6 +815,8 @@ export function FindingsForm({
   const locked = (id) =>
     readOnly && !editableTabIds.includes(id) && !(id === "summary" && summaryEditable)
   const [form, setForm] = useState(emptyForm)
+  const autoSyncPending = useRef(false)
+  const [phasesAutoSynced, setPhasesAutoSynced] = useState(false)
   const [workNo, setWorkNo] = useState("")
   const [files, setFiles] = useState(emptyFiles)
   const [exists, setExists] = useState(false)
@@ -931,6 +933,8 @@ export function FindingsForm({
         setVerificationStatus(data.initial_verification_status || "Pending Verification")
         setResponseDraft(emptyResponse())
         setForm(withSection(fromData(data), workData))
+        autoSyncPending.current = true
+        setPhasesAutoSynced(false)
         setFiles({
           image: data.files?.image || [],
           video: data.files?.video || [],
@@ -1012,6 +1016,32 @@ export function FindingsForm({
       window.removeEventListener("focus", onVisible)
     }
   }, [schedulerId, detailId, initialTab])
+
+  // After a case loads, show non-manual phase amounts calculated from Work Amount.
+  // This only edits the form; nothing is saved until the user clicks Update.
+  useEffect(() => {
+    if (loading || !autoSyncPending.current) return
+    if (locked("scheduler")) {
+      autoSyncPending.current = false
+      return
+    }
+    const parsed = Number.parseFloat(String(form.total_amount || "").trim())
+    const source = Number.isFinite(parsed) ? parsed : workAmount
+    if (!(source > 0)) return
+    autoSyncPending.current = false
+    if (!form.phases.length) return
+    const next = autoAllocatePhaseAmounts(form.phases, source)
+    const changed = next.some(
+      (row, index) =>
+        Math.abs(
+          (Number.parseFloat(row.amount || "0") || 0) -
+            (Number.parseFloat(form.phases[index].amount || "0") || 0),
+        ) > 0.004,
+    )
+    if (!changed) return
+    setForm((prev) => ({ ...prev, phases: next }))
+    setPhasesAutoSynced(true)
+  }, [loading, form.total_amount, form.phases, workAmount])
 
   // Seed editable Final Amount from Work Amount when empty (not tray max).
   useEffect(() => {
@@ -1283,6 +1313,7 @@ export function FindingsForm({
     setVerificationStatus(data.initial_verification_status || "Pending Verification")
     setResponseDraft(emptyResponse())
     setForm(withSection(fromData(data), works))
+    setPhasesAutoSynced(false)
     if (data.quality_type_name) setFindingsQualityName(data.quality_type_name)
     if (data.work_amount != null) setServerWorkAmount(Number(data.work_amount) || 0)
     if (data.total_tray_amount != null) {
@@ -2014,6 +2045,12 @@ export function FindingsForm({
                   </p>
                 ) : null}
               </div>
+              {phasesAutoSynced ? (
+                <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                  Phase amounts were recalculated from Work Amount. Click Update to save
+                  them.
+                </p>
+              ) : null}
               {locked("scheduler") ? null : (
                 <div className="flex flex-wrap gap-2">
                   <button
