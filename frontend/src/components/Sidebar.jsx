@@ -36,6 +36,10 @@ const navGroups = [
     title: "Client Section",
     items: [{ to: "/client-section", label: "Finalised Cases" }],
   },
+  {
+    title: "Aligner Section",
+    items: [{ to: "/aligner-work-schedulers", label: "Aligner Work Scheduler" }],
+  },
 ]
 
 export default function Sidebar() {

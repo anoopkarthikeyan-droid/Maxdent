@@ -1341,7 +1341,11 @@ export function FindingsForm({
       setMessage("")
       return
     }
-    if (!window.confirm("Start production for the first phase and send this work to Work Scheduler?")) {
+    if (
+      !window.confirm(
+        "Start production and send this work to Work Scheduler? An Aligner Work Schedule with one line per phase is created.",
+      )
+    ) {
       return
     }
     setMovingToProduction(true)
@@ -1353,7 +1357,7 @@ export function FindingsForm({
       const created = await startCadCamProduction(schedulerId, detailId)
       setSchedulerStatus("Production")
       setMessage(
-        `Work schedule ${created.mdo_code} sent to Work Scheduler as Automatic. Status is Production.`,
+        `Work schedule ${created.mdo_code} sent to Work Scheduler as Automatic. Aligner Work Schedule ${created.aligner_mdo_code || ""} created with one line per phase. Status is Production.`,
       )
     } catch (err) {
       setError(err.message)
