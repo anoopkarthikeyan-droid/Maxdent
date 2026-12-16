@@ -37,9 +37,21 @@ async function request(path, options = {}) {
   return data
 }
 
+export function fetchCustomerLocation({ place, state, country, address }) {
+  const params = new URLSearchParams({ place })
+  if (state) params.set("state", state)
+  if (country) params.set("country", country)
+  if (address) params.set("address", address)
+  return request(`/customers/geocode?${params.toString()}`)
+}
+
 export function listCustomers(search = "") {
   const query = search ? `?search=${encodeURIComponent(search)}` : ""
   return request(`/customers${query}`)
+}
+
+export function getCustomer(customerId) {
+  return request(`/customers/${encodeURIComponent(customerId)}`)
 }
 
 export function createCustomer(payload) {

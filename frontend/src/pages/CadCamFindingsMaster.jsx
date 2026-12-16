@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react"
-import { useNavigate, useParams } from "react-router-dom"
+import { useEffect, useRef, useState } from "react"
+import { useLocation, useNavigate, useParams } from "react-router-dom"
 import {
   approveCadCamFindings,
   startCadCamProduction,
@@ -10,8 +10,12 @@ import {
   verifyCadCamFindings,
 } from "../api/cadCamFindings"
 import { listAccessories } from "../api/accessories"
+import { getCustomer } from "../api/customers"
+import { getDistribution } from "../api/distributions"
+import { listQualityTypes } from "../api/qualityTypes"
 import { getScheduler } from "../api/schedulers"
 import { listSections } from "../api/sections"
+import { listTrayWorkDistributions } from "../api/trayWorkDistributions"
 import { listTrayWorks } from "../api/trayWorks"
 import { listWorks } from "../api/works"
 
@@ -26,6 +30,8 @@ const TABS = [
   { id: "responses", label: "Client Responses" },
   { id: "scheduler", label: "Scheduler" },
 ]
+export const CAD_TAB_IDS = ["findings", "files", "phases"]
+export const CLIENT_TAB_IDS = ["summary", "responses", "scheduler"]
 
 const FORWARD_OPTIONS = [
   "Client Section",
@@ -61,6 +67,7 @@ const emptyForm = {
   total_amount: "",
   section_id: "",
   billing_work_id: "",
+  quality_type_id: "",
   phases: [],
   trays: [],
   responses: [],
@@ -94,6 +101,28 @@ function trayArchTotals(trays = []) {
     },
     { upper: 0, lower: 0 },
   )
+}
+
+function money(value) {
+  const amount = Number(value)
+  if (!Number.isFinite(amount)) return "0.00"
+  return amount.toFixed(2)
+}
+
+function qualityRateField(qualityName) {
+  const name = String(qualityName || "")
+    .trim()
+    .toLowerCase()
+  if (name.includes("supreme plus")) return "supreme_plus_rate"
+  if (name.includes("supreme")) return "supreme_rate"
+  return "prime_rate"
+}
+
+function pickQualityRate(detail, qualityName) {
+  if (!detail) return 0
+  const field = qualityRateField(qualityName)
+  const amount = Number(detail[field] || 0)
+  return Number.isFinite(amount) ? amount : 0
 }
 
 function mapTrays(trays = []) {
@@ -145,6 +174,7 @@ function fromData(data = {}) {
     total_amount: data.total_amount || "",
     section_id: "",
     billing_work_id: data.billing_work_id ? String(data.billing_work_id) : "",
+    quality_type_id: data.quality_type_id ? String(data.quality_type_id) : "",
     phases,
     trays,
     responses: mapResponses(data.responses || []),
@@ -180,6 +210,20 @@ function phaseName(phaseNo) {
   return `Phase ${phaseNo}`
 }
 
+function emptyPhase(phaseNo) {
+  return {
+    phase_no: phaseNo,
+    phase_name: phaseName(phaseNo),
+    trays_upper_count: "",
+    trays_lower_count: "",
+    amount: "",
+    amount_manual: false,
+    scheduled_date: "",
+    case_study_required: false,
+    items: [],
+  }
+}
+
 function mapPhases(phases = []) {
   return phases.slice(0, MAX_PHASES).map((row, index) => ({
     phase_no: index + 1,
@@ -187,7 +231,9 @@ function mapPhases(phases = []) {
     trays_upper_count: String(row.trays_upper_count ?? ""),
     trays_lower_count: String(row.trays_lower_count ?? ""),
     amount: formatAmount(row.amount),
+    amount_manual: Boolean(row.amount_manual),
     scheduled_date: row.scheduled_date ? String(row.scheduled_date).slice(0, 10) : "",
+    case_study_required: Boolean(row.case_study_required),
     items: (row.items || []).map((item) => ({
       item_kind: item.item_kind === "other" ? "other" : "accessory",
       accessory_id: item.accessory_id || null,
@@ -196,6 +242,63 @@ function mapPhases(phases = []) {
       free_of_cost: Boolean(item.free_of_cost),
     })),
   }))
+}
+
+function renumberPhases(phases = []) {
+  return phases.map((row, index) => ({
+    ...row,
+    phase_no: index + 1,
+    phase_name: phaseName(index + 1),
+  }))
+}
+
+function splitFinalAmountAcrossPhases(phases, finalAmountValue) {
+  // Final Amount is the work amount: split it evenly across phases
+  // (not by tray counts). Last phase absorbs rounding remainder.
+  const total = Math.max(0, Number(finalAmountValue) || 0)
+  const rows = phases || []
+  const count = rows.length
+  if (!count) return rows
+  const evenShare = Math.round((total / count) * 100) / 100
+  let allocated = 0
+  return rows.map((row, index) => {
+    const share =
+      index === count - 1
+        ? Math.round((total - allocated) * 100) / 100
+        : evenShare
+    allocated = Math.round((allocated + share) * 100) / 100
+    return { ...row, amount: share.toFixed(2) }
+  })
+}
+
+function autoAllocatePhaseAmounts(phases, workAmountValue) {
+  // Phases flagged amount_manual keep their typed amount; the rest share what is
+  // left of the Work Amount evenly, with the last auto phase taking the remainder.
+  const rows = phases || []
+  const total = Math.max(0, Number(workAmountValue) || 0)
+  const manualSum = rows.reduce(
+    (sum, row) =>
+      row.amount_manual ? sum + (Number.parseFloat(row.amount || "0") || 0) : sum,
+    0,
+  )
+  const autoIndexes = rows.reduce(
+    (list, row, index) => (row.amount_manual ? list : [...list, index]),
+    [],
+  )
+  if (!autoIndexes.length) return rows
+  const remaining = Math.max(0, Math.round((total - manualSum) * 100) / 100)
+  const evenShare = Math.round((remaining / autoIndexes.length) * 100) / 100
+  let allocated = 0
+  return rows.map((row, index) => {
+    const autoPosition = autoIndexes.indexOf(index)
+    if (autoPosition === -1) return row
+    const share =
+      autoPosition === autoIndexes.length - 1
+        ? Math.max(0, Math.round((remaining - allocated) * 100) / 100)
+        : evenShare
+    allocated = Math.round((allocated + share) * 100) / 100
+    return { ...row, amount: share.toFixed(2) }
+  })
 }
 
 function formatAmount(value) {
@@ -219,12 +322,13 @@ function Field({ label, className = "", children }) {
   )
 }
 
-function CheckField({ label, checked, onChange, className = "" }) {
+function CheckField({ label, checked, onChange, className = "", disabled = false }) {
   return (
     <label className={`flex items-center gap-2 pb-1 text-sm ${className}`}>
       <input
         type="checkbox"
         checked={checked}
+        disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}
         className="h-4 w-4 shrink-0 rounded border-slate-300"
       />
@@ -383,6 +487,8 @@ function PhaseScheduleCard({
   readOnly,
   inputClass,
   onChange,
+  onRemove,
+  isLast = false,
   startProduction = false,
   starting = false,
   onStartProduction,
@@ -443,7 +549,7 @@ function PhaseScheduleCard({
 
   return (
     <div className="rounded-md border border-slate-200 p-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h3 className="text-sm font-semibold text-slate-800">
             {phase.phase_name || phaseName(phase.phase_no)}
@@ -459,18 +565,94 @@ function PhaseScheduleCard({
             </button>
           ) : null}
         </div>
-        <label className="block text-sm">
-          <span className="mb-1 block font-medium text-slate-700">Completion date</span>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="block text-sm">
+            <span className="mb-1 block font-medium text-slate-700">Completion date</span>
+            <input
+              type="date"
+              value={phase.scheduled_date || ""}
+              disabled={readOnly}
+              onChange={(event) => onChange({ scheduled_date: event.target.value })}
+              className={inputClass}
+            />
+          </label>
+          {readOnly || !onRemove ? null : (
+            <button
+              type="button"
+              onClick={onRemove}
+              className="rounded border border-red-200 px-2.5 py-2 text-xs text-red-700 hover:bg-red-50"
+            >
+              Remove phase
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="mt-4 grid gap-3 sm:grid-cols-4">
+        <Field label="Upper trays">
           <input
-            type="date"
-            value={phase.scheduled_date || ""}
+            type="number"
+            min="0"
+            value={phase.trays_upper_count}
             disabled={readOnly}
-            onChange={(event) => onChange({ scheduled_date: event.target.value })}
+            onChange={(event) => onChange({ trays_upper_count: event.target.value })}
             className={inputClass}
           />
-        </label>
+        </Field>
+        <Field label="Lower trays">
+          <input
+            type="number"
+            min="0"
+            value={phase.trays_lower_count}
+            disabled={readOnly}
+            onChange={(event) => onChange({ trays_lower_count: event.target.value })}
+            className={inputClass}
+          />
+        </Field>
+        <Field label="Phase amount">
+          <input
+            type="text"
+            inputMode="decimal"
+            value={phase.amount}
+            disabled={readOnly}
+            onChange={(event) => onChange({ amount: event.target.value })}
+            className={inputClass}
+          />
+          <p className="mt-1 text-xs text-slate-500">
+            {phase.amount_manual ? (
+              <>
+                <span className="font-medium text-amber-700">Manual amount</span>
+                {readOnly ? null : (
+                  <>
+                    {" · "}
+                    <button
+                      type="button"
+                      onClick={() => onChange({ amount: "" })}
+                      className="text-slate-700 underline hover:text-slate-900"
+                    >
+                      Use auto
+                    </button>
+                  </>
+                )}
+              </>
+            ) : (
+              "Auto from Work Amount"
+            )}
+          </p>
+        </Field>
+        <div className="flex items-end">
+          {isLast ? (
+            <p className="pb-2 text-xs text-slate-500">Last phase — no next case study flag.</p>
+          ) : (
+            <CheckField
+              label="Case study needed before next phase"
+              checked={Boolean(phase.case_study_required)}
+              disabled={readOnly}
+              onChange={(checked) => onChange({ case_study_required: checked })}
+            />
+          )}
+        </div>
       </div>
-      <p className="mt-3 text-xs font-medium uppercase tracking-wide text-slate-500">
+      <p className="mt-4 text-xs font-medium uppercase tracking-wide text-slate-500">
         Items besides trays
       </p>
       {items.length === 0 ? (
@@ -622,18 +804,37 @@ export function FindingsForm({
   readOnly = false,
   summaryEditable = false,
   caseName = "",
+  tabIds = null,
+  editableTabIds = [],
 }) {
+  const visibleTabs = tabIds ? TABS.filter((item) => tabIds.includes(item.id)) : TABS
+  const initialTab =
+    summaryEditable && visibleTabs.some((item) => item.id === "summary")
+      ? "summary"
+      : visibleTabs[0]?.id || "findings"
+  const locked = (id) =>
+    readOnly && !editableTabIds.includes(id) && !(id === "summary" && summaryEditable)
   const [form, setForm] = useState(emptyForm)
+  const autoSyncPending = useRef(false)
+  const [phasesAutoSynced, setPhasesAutoSynced] = useState(false)
   const [workNo, setWorkNo] = useState("")
   const [files, setFiles] = useState(emptyFiles)
   const [exists, setExists] = useState(false)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [uploading, setUploading] = useState("")
-  const [tab, setTab] = useState(summaryEditable ? "summary" : "findings")
+  const [tab, setTab] = useState(initialTab)
   const [works, setWorks] = useState([])
   const [sections, setSections] = useState([])
   const [trayWorks, setTrayWorks] = useState([])
+  const [qualityTypes, setQualityTypes] = useState([])
+  const [workRates, setWorkRates] = useState([])
+  const [trayRates, setTrayRates] = useState([])
+  const [distributionName, setDistributionName] = useState("")
+  const [serverWorkAmount, setServerWorkAmount] = useState(0)
+  const [serverTrayAmount, setServerTrayAmount] = useState(0)
+  const [serverFinalAmount, setServerFinalAmount] = useState(0)
+  const [findingsQualityName, setFindingsQualityName] = useState("")
   const [workApprovalStatus, setWorkApprovalStatus] = useState("Pending")
   const [verificationStatus, setVerificationStatus] = useState("Pending Verification")
   const [schedulerStatus, setSchedulerStatus] = useState("Active")
@@ -647,44 +848,209 @@ export function FindingsForm({
 
   const inputClass =
     "w-full rounded-md border border-slate-300 px-3 py-2 outline-none focus:border-slate-500"
+  const compactInputClass =
+    "w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm outline-none focus:border-slate-500"
   const trayTotals = trayArchTotals(form.trays)
   const totalTrays = trayTotals.upper + trayTotals.lower
+  const selectedWork = works.find(
+    (work) => String(work.work_id) === String(form.billing_work_id),
+  )
+  const selectedSection =
+    sections.find((section) => String(section.section_id) === String(form.section_id)) ||
+    sections.find(
+      (section) => String(section.section_id) === String(selectedWork?.section_id || ""),
+    )
+  const selectedQuality = qualityTypes.find(
+    (quality) => String(quality.quality_type_id) === String(form.quality_type_id),
+  )
+  const qualityLabel = selectedQuality?.quality_name || findingsQualityName || ""
+  const clientWorkAmount = pickQualityRate(
+    workRates.find((row) => String(row.work_id) === String(form.billing_work_id)),
+    qualityLabel,
+  )
+  const clientTrayAmount = form.trays.reduce((sum, row) => {
+    const qty = archCount(row.upper) + archCount(row.lower)
+    if (!row.tray_work_id || qty <= 0) return sum
+    const rate = pickQualityRate(
+      trayRates.find((item) => String(item.tray_work_id) === String(row.tray_work_id)),
+      qualityLabel,
+    )
+    return sum + rate * qty
+  }, 0)
+  // Use the higher of live client rates and findings API amounts so a
+  // partial rate load cannot blank values the server already computed.
+  const workAmount = Math.max(clientWorkAmount, serverWorkAmount)
+  const totalTrayAmount = Math.max(clientTrayAmount, serverTrayAmount)
+  // Final Amount is the work amount for billing/phases — default from Work
+  // Amount only (never max with tray / API final_amount which is max(work,tray)).
+  const suggestedFinalAmount = workAmount
+  const parsedFinalAmount = Number.parseFloat(String(form.total_amount || "").trim())
+  const finalAmountValue = Number.isFinite(parsedFinalAmount)
+    ? parsedFinalAmount
+    : suggestedFinalAmount
+  // Work Amount display follows the editable Final Amount once set.
+  const displayedWorkAmount = finalAmountValue
+  const phaseTrayTotals = form.phases.reduce(
+    (totals, row) => {
+      totals.upper += Number.parseInt(row.trays_upper_count || "0", 10) || 0
+      totals.lower += Number.parseInt(row.trays_lower_count || "0", 10) || 0
+      totals.amount += Number.parseFloat(row.amount || "0") || 0
+      return totals
+    },
+    { upper: 0, lower: 0, amount: 0 },
+  )
 
   useEffect(() => {
+    let cancelled = false
+
     async function load() {
       setLoading(true)
       setError("")
-      setTab(summaryEditable ? "summary" : "findings")
+      setMessage("")
+      setTab(initialTab)
+      // Clear finalised UI until the fresh API status arrives (e.g. after Revert to CAD).
+      setWorkApprovalStatus("Pending")
+      setVerificationStatus("Pending Verification")
       try {
-        const [data, workData, scheduler, sectionData, trayWorkData] = await Promise.all([
-          getCadCamFindings(schedulerId, detailId),
-          listWorks(""),
-          getScheduler(schedulerId),
-          listSections(""),
-          listTrayWorks(""),
-        ])
+        const [data, workData, scheduler, sectionData, trayWorkData, qualityData] =
+          await Promise.all([
+            getCadCamFindings(schedulerId, detailId),
+            listWorks(""),
+            getScheduler(schedulerId),
+            listSections(""),
+            listTrayWorks(""),
+            listQualityTypes(""),
+          ])
+        if (cancelled) return
         setSchedulerStatus(scheduler?.status || "Active")
         setWorks(workData || [])
         setSections(sectionData || [])
         setTrayWorks(trayWorkData || [])
+        setQualityTypes(qualityData || [])
         setWorkNo(data.work_no || "")
         setExists(Boolean(data.exists))
         setWorkApprovalStatus(data.work_approval_status || "Pending")
         setVerificationStatus(data.initial_verification_status || "Pending Verification")
         setResponseDraft(emptyResponse())
         setForm(withSection(fromData(data), workData))
+        autoSyncPending.current = true
+        setPhasesAutoSynced(false)
         setFiles({
           image: data.files?.image || [],
           video: data.files?.video || [],
         })
+        setFindingsQualityName(data.quality_type_name || "")
+        setServerWorkAmount(Number(data.work_amount) || 0)
+        setServerTrayAmount(Number(data.total_tray_amount) || 0)
+        setServerFinalAmount(Number(data.final_amount) || 0)
+        setDistributionName(data.distribution_name || "")
+
+        // Rate masters are optional; Summary already has server-computed amounts.
+        let nextWorkRates = []
+        let nextTrayRates = []
+        let nextDistributionName = data.distribution_name || ""
+        const customerId = data.customer_id || scheduler?.customer_id
+        const distributionId = data.distribution_id
+        try {
+          const trayDistData = await listTrayWorkDistributions("").catch(() => [])
+          let resolvedDistributionId = distributionId
+          if (!resolvedDistributionId && customerId) {
+            const customer = await getCustomer(customerId)
+            resolvedDistributionId = customer?.distribution_id
+            nextDistributionName =
+              nextDistributionName || customer?.distribution_name || ""
+          }
+          if (resolvedDistributionId) {
+            const distribution = await getDistribution(resolvedDistributionId)
+            nextWorkRates = distribution?.details || []
+            nextDistributionName =
+              distribution?.distribution_name || nextDistributionName
+            const trayDistribution = (trayDistData || []).find(
+              (row) =>
+                Number(row.distribution_id) === Number(resolvedDistributionId),
+            )
+            nextTrayRates = trayDistribution?.details || []
+          }
+        } catch {
+          // Keep server-computed Summary amounts when rate lookup fails.
+        }
+        if (!cancelled) {
+          setWorkRates(nextWorkRates)
+          setTrayRates(nextTrayRates)
+          if (nextDistributionName) setDistributionName(nextDistributionName)
+        }
       } catch (err) {
-        setError(err.message)
+        if (!cancelled) setError(err.message)
       } finally {
-        setLoading(false)
+        if (!cancelled) setLoading(false)
       }
     }
+
+    async function refreshFinaliseStatus() {
+      try {
+        const [data, scheduler] = await Promise.all([
+          getCadCamFindings(schedulerId, detailId),
+          getScheduler(schedulerId),
+        ])
+        if (cancelled) return
+        setWorkApprovalStatus(data.work_approval_status || "Pending")
+        setVerificationStatus(data.initial_verification_status || "Pending Verification")
+        setSchedulerStatus(scheduler?.status || "Active")
+        setExists(Boolean(data.exists))
+      } catch {
+        // Keep the form as-is if a background refresh fails.
+      }
+    }
+
     load()
-  }, [schedulerId, detailId, summaryEditable])
+
+    function onVisible() {
+      if (document.visibilityState === "visible") refreshFinaliseStatus()
+    }
+    document.addEventListener("visibilitychange", onVisible)
+    window.addEventListener("focus", onVisible)
+
+    return () => {
+      cancelled = true
+      document.removeEventListener("visibilitychange", onVisible)
+      window.removeEventListener("focus", onVisible)
+    }
+  }, [schedulerId, detailId, initialTab])
+
+  // After a case loads, show non-manual phase amounts calculated from Work Amount.
+  // This only edits the form; nothing is saved until the user clicks Update.
+  useEffect(() => {
+    if (loading || !autoSyncPending.current) return
+    if (locked("scheduler")) {
+      autoSyncPending.current = false
+      return
+    }
+    const parsed = Number.parseFloat(String(form.total_amount || "").trim())
+    const source = Number.isFinite(parsed) ? parsed : workAmount
+    if (!(source > 0)) return
+    autoSyncPending.current = false
+    if (!form.phases.length) return
+    const next = autoAllocatePhaseAmounts(form.phases, source)
+    const changed = next.some(
+      (row, index) =>
+        Math.abs(
+          (Number.parseFloat(row.amount || "0") || 0) -
+            (Number.parseFloat(form.phases[index].amount || "0") || 0),
+        ) > 0.004,
+    )
+    if (!changed) return
+    setForm((prev) => ({ ...prev, phases: next }))
+    setPhasesAutoSynced(true)
+  }, [loading, form.total_amount, form.phases, workAmount])
+
+  // Seed editable Final Amount from Work Amount when empty (not tray max).
+  useEffect(() => {
+    if (!workAmount) return
+    setForm((prev) => {
+      if (String(prev.total_amount || "").trim()) return prev
+      return { ...prev, total_amount: money(workAmount) }
+    })
+  }, [workAmount])
 
   useEffect(() => {
     let cancelled = false
@@ -769,6 +1135,71 @@ export function FindingsForm({
     }))
   }
 
+  function phaseAmountSource(totalAmountText) {
+    const parsed = Number.parseFloat(String(totalAmountText || "").trim())
+    return Number.isFinite(parsed) ? parsed : workAmount
+  }
+
+  function onFinalAmountChange(value) {
+    setForm((prev) => ({
+      ...prev,
+      total_amount: value,
+      phases: autoAllocatePhaseAmounts(prev.phases, phaseAmountSource(value)),
+    }))
+  }
+
+  function onPhaseChange(index, updates) {
+    setForm((prev) => {
+      const nextUpdates = { ...updates }
+      let recalc = false
+      if ("amount" in updates) {
+        const cleared = String(updates.amount ?? "").trim() === ""
+        nextUpdates.amount_manual = !cleared
+        recalc = cleared
+      }
+      const phases = prev.phases.map((row, rowIndex) =>
+        rowIndex === index ? { ...row, ...nextUpdates } : row,
+      )
+      return {
+        ...prev,
+        phases: recalc
+          ? autoAllocatePhaseAmounts(phases, phaseAmountSource(prev.total_amount))
+          : phases,
+      }
+    })
+  }
+
+  function addPhase() {
+    setForm((prev) => {
+      if (prev.phases.length >= MAX_PHASES) return prev
+      const phases = renumberPhases([...prev.phases, emptyPhase(prev.phases.length + 1)])
+      return {
+        ...prev,
+        phases: autoAllocatePhaseAmounts(phases, phaseAmountSource(prev.total_amount)),
+      }
+    })
+  }
+
+  function removePhase(index) {
+    setForm((prev) => {
+      const phases = renumberPhases(prev.phases.filter((_, rowIndex) => rowIndex !== index))
+      return {
+        ...prev,
+        phases: autoAllocatePhaseAmounts(phases, phaseAmountSource(prev.total_amount)),
+      }
+    })
+  }
+
+  function splitPhaseAmounts() {
+    setForm((prev) => ({
+      ...prev,
+      phases: splitFinalAmountAcrossPhases(
+        prev.phases.map((row) => ({ ...row, amount_manual: false })),
+        phaseAmountSource(prev.total_amount),
+      ),
+    }))
+  }
+
   async function onUpload(kind, fileList) {
     if (!fileList?.length) return
     setUploading(kind)
@@ -830,8 +1261,10 @@ export function FindingsForm({
       total_trays_upper: String(trayTotals.upper),
       total_trays_lower: String(trayTotals.lower),
       total_month: optional(form.total_month),
-      total_amount: optional(form.total_amount),
+      // Persist the editable Final Amount (= work amount for phases).
+      total_amount: optional(form.total_amount) || money(workAmount),
       billing_work_id: form.billing_work_id ? Number(form.billing_work_id) : null,
+      quality_type_id: form.quality_type_id ? Number(form.quality_type_id) : null,
       trays: form.trays.flatMap((row) => {
         const upper = String(row.upper || "").trim()
         const lower = String(row.lower || "").trim()
@@ -853,7 +1286,9 @@ export function FindingsForm({
         trays_upper_count: Number.parseInt(row.trays_upper_count || "0", 10) || 0,
         trays_lower_count: Number.parseInt(row.trays_lower_count || "0", 10) || 0,
         amount: Number.parseFloat(row.amount || "0") || 0,
+        amount_manual: Boolean(row.amount_manual),
         scheduled_date: row.scheduled_date || null,
+        case_study_required: Boolean(row.case_study_required) && index < form.phases.length - 1,
         items: (row.items || []).map((item) => ({
           item_kind: item.item_kind === "other" ? "other" : "accessory",
           accessory_id: item.accessory_id || null,
@@ -878,6 +1313,14 @@ export function FindingsForm({
     setVerificationStatus(data.initial_verification_status || "Pending Verification")
     setResponseDraft(emptyResponse())
     setForm(withSection(fromData(data), works))
+    setPhasesAutoSynced(false)
+    if (data.quality_type_name) setFindingsQualityName(data.quality_type_name)
+    if (data.work_amount != null) setServerWorkAmount(Number(data.work_amount) || 0)
+    if (data.total_tray_amount != null) {
+      setServerTrayAmount(Number(data.total_tray_amount) || 0)
+    }
+    if (data.final_amount != null) setServerFinalAmount(Number(data.final_amount) || 0)
+    if (data.distribution_name) setDistributionName(data.distribution_name)
     setFiles({
       image: data.files?.image || files.image,
       video: data.files?.video || files.video,
@@ -995,15 +1438,18 @@ export function FindingsForm({
         {showApproval ? (
           <button
             type="button"
-            disabled={approving || saving || workApprovalStatus === "Approved"}
+            disabled={
+              approving || saving || String(workApprovalStatus || "").trim() === "Approved"
+            }
             onClick={onWorkApproval}
             className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-60"
           >
             {approving
               ? "Finalising..."
-              : workApprovalStatus === "Approved"
+              : String(workApprovalStatus || "").trim() === "Approved"
                 ? "Finalised"
-                : "Finalise"}
+                : "Finalise"
+            }
           </button>
         ) : null}
         {showVerify ? (
@@ -1063,7 +1509,7 @@ export function FindingsForm({
       ) : (
         <>
           <div className="mb-4 flex flex-wrap gap-2">
-            {TABS.map((item) => (
+            {visibleTabs.map((item) => (
               <button
                 key={item.id}
                 type="button"
@@ -1208,14 +1654,14 @@ export function FindingsForm({
           <fieldset disabled={readOnly} className="min-w-0 space-y-5">
           <div className="rounded-md border border-slate-200 p-4">
             <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-700">
-              Work and Tray Allocation
+              Main Work
             </h3>
-            <div className="grid gap-4 md:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-4">
               <Field label="Section">
                 <select
                   value={form.section_id}
                   onChange={(e) => onSectionChange(e.target.value)}
-                  className={inputClass}
+                  className={compactInputClass}
                 >
                   <option value="">Select section</option>
                   {sections
@@ -1231,11 +1677,11 @@ export function FindingsForm({
                     ))}
                 </select>
               </Field>
-              <Field label="Work Name">
+              <Field label="Work Name" className="sm:col-span-2">
                 <select
                   value={form.billing_work_id}
                   onChange={(e) => patch({ billing_work_id: e.target.value })}
-                  className={inputClass}
+                  className={compactInputClass}
                   disabled={!form.section_id}
                 >
                   <option value="">
@@ -1255,12 +1701,32 @@ export function FindingsForm({
                     ))}
                 </select>
               </Field>
+              <Field label="Quality">
+                <select
+                  value={form.quality_type_id}
+                  onChange={(e) => patch({ quality_type_id: e.target.value })}
+                  className={compactInputClass}
+                >
+                  <option value="">Select quality</option>
+                  {qualityTypes
+                    .filter(
+                      (quality) =>
+                        quality.status === "Active" ||
+                        String(quality.quality_type_id) === String(form.quality_type_id),
+                    )
+                    .map((quality) => (
+                      <option key={quality.quality_type_id} value={quality.quality_type_id}>
+                        {quality.quality_name}
+                      </option>
+                    ))}
+                </select>
+              </Field>
             </div>
           </div>
           <div className="rounded-md border border-slate-200 p-4">
             <div className="mb-3 flex items-center justify-between gap-2">
               <h3 className="text-sm font-semibold uppercase tracking-wide text-slate-700">
-                Tray Details
+                Work and Tray Allocation
               </h3>
               {readOnly ? null : (
               <button
@@ -1401,7 +1867,7 @@ export function FindingsForm({
 
           {tab === "responses" && (
             <form
-              onSubmit={readOnly ? (event) => event.preventDefault() : onSubmit}
+              onSubmit={locked("responses") ? (event) => event.preventDefault() : onSubmit}
               className="space-y-5"
             >
               <div className="rounded-md border border-slate-200 p-4">
@@ -1431,7 +1897,7 @@ export function FindingsForm({
                             <p className="mt-1 text-slate-600">Our action: {row.our_action}</p>
                           ) : null}
                         </div>
-                        {readOnly ? null : (
+                        {locked("responses") ? null : (
                           <button
                             type="button"
                             onClick={() => removeResponse(index)}
@@ -1443,10 +1909,10 @@ export function FindingsForm({
                       </div>
                     ))}
                   </div>
-                ) : readOnly ? (
+                ) : locked("responses") ? (
                   <p className="text-sm text-slate-500">No client responses saved.</p>
                 ) : null}
-                {readOnly ? null : (
+                {locked("responses") ? null : (
                   <fieldset className="grid gap-4 md:grid-cols-2">
                     <Field label="Response Date">
                       <input
@@ -1520,13 +1986,13 @@ export function FindingsForm({
                   </fieldset>
                 )}
               </div>
-              {formActions(false, !readOnly, !readOnly)}
+              {formActions(false, !locked("responses"))}
             </form>
           )}
 
           {tab === "scheduler" && (
             <form
-              onSubmit={readOnly ? (event) => event.preventDefault() : onSubmit}
+              onSubmit={locked("scheduler") ? (event) => event.preventDefault() : onSubmit}
               className="space-y-4"
             >
               <p className="text-sm text-slate-600">
@@ -1534,47 +2000,112 @@ export function FindingsForm({
                 <span className="font-medium text-slate-800">{schedulerStatus}</span>
               </p>
               <p className="text-sm text-slate-600">
-                For each phase, set the completion date and the accessories or other
-                items to send besides the trays. Leave Free of cost unchecked to charge
-                the accessory amount. Check it only when this phase gives the item free.
-                Completion dates are kept for alarms later.
+                Work Amount here is the editable Final Amount from Summary. Phase
+                amounts are split evenly from it automatically when phases are added or
+                removed or Work Amount changes (last phase takes the remainder). Editing
+                a phase amount marks it Manual and it is left out of the auto split;
+                Split Final Amount resets every phase to auto.
+                Allocate Upper/Lower trays per phase separately, and flag when a case
+                study is needed before the next phase. Completion dates and accessories
+                work as before.
               </p>
+              <div className="rounded-md border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
+                <div className="grid gap-2 sm:grid-cols-3">
+                  <p>
+                    Work Amount (Final Amount):{" "}
+                    <span className="font-medium">{money(displayedWorkAmount)}</span>
+                  </p>
+                  <p>
+                    Trays Upper:{" "}
+                    <span className="font-medium">{trayTotals.upper}</span>
+                    {" · allocated "}
+                    <span className="font-medium">{phaseTrayTotals.upper}</span>
+                  </p>
+                  <p>
+                    Trays Lower:{" "}
+                    <span className="font-medium">{trayTotals.lower}</span>
+                    {" · allocated "}
+                    <span className="font-medium">{phaseTrayTotals.lower}</span>
+                  </p>
+                </div>
+                <div className="mt-2 grid gap-2 sm:grid-cols-3">
+                  <p>
+                    Work Distribution Rate:{" "}
+                    <span className="font-medium">{money(workAmount)}</span>
+                  </p>
+                  <p>
+                    Total Tray Amount:{" "}
+                    <span className="font-medium">{money(totalTrayAmount)}</span>
+                  </p>
+                </div>
+                {Math.abs(phaseTrayTotals.amount - displayedWorkAmount) > 0.009 ? (
+                  <p className="mt-2 text-amber-700">
+                    Phase amounts total {money(phaseTrayTotals.amount)} differs from
+                    Work Amount (Final Amount) {money(displayedWorkAmount)}.
+                  </p>
+                ) : null}
+              </div>
+              {phasesAutoSynced ? (
+                <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                  Phase amounts were recalculated from Work Amount. Click Update to save
+                  them.
+                </p>
+              ) : null}
+              {locked("scheduler") ? null : (
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={addPhase}
+                    disabled={form.phases.length >= MAX_PHASES}
+                    className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                  >
+                    Add Phase
+                  </button>
+                  <button
+                    type="button"
+                    onClick={splitPhaseAmounts}
+                    disabled={form.phases.length === 0}
+                    className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                  >
+                    Split Final Amount
+                  </button>
+                </div>
+              )}
               {form.phases.length === 0 ? (
                 <p className="text-sm text-slate-500">
-                  No schedule phases are saved for this work.
+                  {locked("scheduler")
+                    ? "No schedule phases are saved for this work."
+                    : "No phases yet. Click Add Phase to split trays and amount."}
                 </p>
               ) : (
                 form.phases.map((phase, index) => (
                   <PhaseScheduleCard
-                    key={phase.phase_no}
+                    key={`phase-${phase.phase_no}-${index}`}
                     phase={phase}
                     accessories={accessories}
-                    readOnly={readOnly}
+                    readOnly={locked("scheduler")}
                     inputClass={inputClass}
+                    isLast={index === form.phases.length - 1}
                     startProduction={
-                      index === 0 && schedulerStatus !== "Production" && !readOnly
+                      index === 0 && schedulerStatus !== "Production" && !locked("scheduler")
                     }
                     starting={movingToProduction}
                     onStartProduction={onStartProduction}
-                    onChange={(updates) =>
-                      setForm((prev) => ({
-                        ...prev,
-                        phases: prev.phases.map((row, rowIndex) =>
-                          rowIndex === index ? { ...row, ...updates } : row,
-                        ),
-                      }))
+                    onRemove={
+                      locked("scheduler") ? undefined : () => removePhase(index)
                     }
+                    onChange={(updates) => onPhaseChange(index, updates)}
                   />
                 ))
               )}
-              {formActions(true)}
+              {formActions(true, !locked("scheduler"))}
             </form>
           )}
 
           {tab === "summary" && (
             <form
               onSubmit={
-                readOnly && !summaryEditable
+                locked("summary")
                   ? (event) => event.preventDefault()
                   : onSubmit
               }
@@ -1585,8 +2116,44 @@ export function FindingsForm({
                 <span className="font-medium text-slate-800">
                   {verificationStatus === "Verified" ? "Verified" : "Pending Verification"}
                 </span>
+                {distributionName ? (
+                  <span className="ml-2 text-slate-500">
+                    · Distribution {distributionName}
+                  </span>
+                ) : null}
               </p>
-              <fieldset disabled={readOnly && !summaryEditable} className="min-w-0">
+              <div className="rounded-md border border-slate-200 p-4">
+                <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-700">
+                  Main Work
+                </h3>
+                <div className="grid gap-4 md:grid-cols-3">
+                  <Field label="Section">
+                    <input
+                      type="text"
+                      readOnly
+                      value={selectedSection?.section_name || "—"}
+                      className={`${inputClass} bg-slate-50`}
+                    />
+                  </Field>
+                  <Field label="Work Name">
+                    <input
+                      type="text"
+                      readOnly
+                      value={selectedWork?.work_name || "—"}
+                      className={`${inputClass} bg-slate-50`}
+                    />
+                  </Field>
+                  <Field label="Quality Type">
+                    <input
+                      type="text"
+                      readOnly
+                      value={qualityLabel || "—"}
+                      className={`${inputClass} bg-slate-50`}
+                    />
+                  </Field>
+                </div>
+              </div>
+              <fieldset disabled={locked("summary")} className="min-w-0">
               <div className="grid gap-4 md:grid-cols-2">
                 <Field label="Total Trays">
                   <input
@@ -1621,46 +2188,48 @@ export function FindingsForm({
                     className={inputClass}
                   />
                 </Field>
-                <Field label="Total Amount">
+                <Field label="Distribution Work Rate">
+                  <input
+                    type="text"
+                    readOnly
+                    value={money(workAmount)}
+                    className={`${inputClass} bg-slate-50`}
+                  />
+                </Field>
+                <Field label="Total Tray Amount">
+                  <input
+                    type="text"
+                    readOnly
+                    value={money(totalTrayAmount)}
+                    className={`${inputClass} bg-slate-50`}
+                  />
+                </Field>
+                <Field label="Work Amount (Final Amount)" className="md:col-span-2">
                   <input
                     type="text"
                     maxLength={50}
+                    readOnly={
+                      locked("summary") || verificationStatus === "Verified"
+                    }
                     value={form.total_amount}
-                    onChange={(e) => patch({ total_amount: e.target.value })}
-                    className={inputClass}
+                    onChange={(e) => onFinalAmountChange(e.target.value)}
+                    className={`${inputClass} font-medium${
+                      locked("summary") || verificationStatus === "Verified"
+                        ? " bg-slate-50"
+                        : ""
+                    }`}
                   />
                 </Field>
-                <Field label="Billing Work Name">
-                  <select
-                    value={form.billing_work_id}
-                    onChange={(e) => {
-                      const selected = works.find(
-                        (work) => String(work.work_id) === e.target.value,
-                      )
-                      patch({
-                        billing_work_id: e.target.value,
-                        section_id: selected?.section_id ? String(selected.section_id) : "",
-                      })
-                    }}
-                    className={inputClass}
-                  >
-                    <option value="">Select</option>
-                    {works
-                      .filter(
-                        (work) =>
-                          work.status === "Active" ||
-                          String(work.work_id) === String(form.billing_work_id),
-                      )
-                      .map((work) => (
-                      <option key={work.work_id} value={work.work_id}>
-                        {work.work_name}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
               </div>
+              <p className="mt-3 text-xs text-slate-500">
+                Distribution Work Rate and Total Tray Amount come from customer
+                distribution rates (work/tray × quality). Work Amount (Final Amount)
+                defaults to the distribution work rate (not the tray total), is editable,
+                and is what Scheduler splits across phases. Use Update to save, then
+                Verified (saves again, then marks verified).
+              </p>
               </fieldset>
-              {formActions(true, !readOnly || summaryEditable, false, !readOnly || summaryEditable)}
+              {formActions(true, !locked("summary"), false, !locked("summary"))}
             </form>
           )}
         </>
@@ -1671,6 +2240,7 @@ export function FindingsForm({
 
 export default function CadCamFindingsMaster() {
   const navigate = useNavigate()
+  const location = useLocation()
   const { schedulerId, detailId } = useParams()
 
   return (
@@ -1678,7 +2248,7 @@ export default function CadCamFindingsMaster() {
       <div>
         <h1 className="text-2xl font-semibold text-slate-900">CAD CAM Findings</h1>
         <p className="mt-1 text-sm text-slate-500">
-          Enter findings, work and tray allocation, files, client responses, the schedule, and the summary for this work.
+          Enter findings, files, and work and tray allocation for this work, then Finalise. Summary, client responses, and the schedule are handled in Client Section.
         </p>
       </div>
 
@@ -1689,8 +2259,10 @@ export default function CadCamFindingsMaster() {
         </section>
       ) : (
         <FindingsForm
+          key={location.key}
           schedulerId={Number(schedulerId)}
           detailId={Number(detailId)}
+          tabIds={CAD_TAB_IDS}
           onClose={() => navigate("/cad-case-studies")}
         />
       )}

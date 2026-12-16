@@ -17,6 +17,7 @@ import QualityTypeMaster from "./pages/QualityTypeMaster"
 import DistributionMaster from "./pages/DistributionMaster"
 import SchedulerMaster from "./pages/SchedulerMaster"
 import CaseStudyMaster from "./pages/CaseStudyMaster"
+import ClientSection from "./pages/ClientSection"
 
 function App() {
   return (
@@ -43,6 +44,7 @@ function App() {
           <Route path="/distributions" element={<DistributionMaster />} />
           <Route path="/schedulers" element={<SchedulerMaster />} />
           <Route path="/case-studies" element={<CaseStudyMaster />} />
+          <Route path="/client-section" element={<ClientSection />} />
           <Route
             path="/case-studies/:schedulerId/:detailId"
             element={<CaseStudyMaster />}

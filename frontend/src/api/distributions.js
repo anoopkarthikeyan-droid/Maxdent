@@ -42,6 +42,10 @@ export function listDistributions(search = "") {
   return request(`/distributions${query}`)
 }
 
+export function getDistribution(distributionId) {
+  return request(`/distributions/${encodeURIComponent(distributionId)}`)
+}
+
 export function createDistribution(payload) {
   return request("/distributions", {
     method: "POST",
