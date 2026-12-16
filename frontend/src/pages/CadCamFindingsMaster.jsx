@@ -217,6 +217,7 @@ function emptyPhase(phaseNo) {
     trays_upper_count: "",
     trays_lower_count: "",
     amount: "",
+    amount_manual: false,
     scheduled_date: "",
     case_study_required: false,
     items: [],
@@ -230,6 +231,7 @@ function mapPhases(phases = []) {
     trays_upper_count: String(row.trays_upper_count ?? ""),
     trays_lower_count: String(row.trays_lower_count ?? ""),
     amount: formatAmount(row.amount),
+    amount_manual: Boolean(row.amount_manual),
     scheduled_date: row.scheduled_date ? String(row.scheduled_date).slice(0, 10) : "",
     case_study_required: Boolean(row.case_study_required),
     items: (row.items || []).map((item) => ({
@@ -263,6 +265,36 @@ function splitFinalAmountAcrossPhases(phases, finalAmountValue) {
     const share =
       index === count - 1
         ? Math.round((total - allocated) * 100) / 100
+        : evenShare
+    allocated = Math.round((allocated + share) * 100) / 100
+    return { ...row, amount: share.toFixed(2) }
+  })
+}
+
+function autoAllocatePhaseAmounts(phases, workAmountValue) {
+  // Phases flagged amount_manual keep their typed amount; the rest share what is
+  // left of the Work Amount evenly, with the last auto phase taking the remainder.
+  const rows = phases || []
+  const total = Math.max(0, Number(workAmountValue) || 0)
+  const manualSum = rows.reduce(
+    (sum, row) =>
+      row.amount_manual ? sum + (Number.parseFloat(row.amount || "0") || 0) : sum,
+    0,
+  )
+  const autoIndexes = rows.reduce(
+    (list, row, index) => (row.amount_manual ? list : [...list, index]),
+    [],
+  )
+  if (!autoIndexes.length) return rows
+  const remaining = Math.max(0, Math.round((total - manualSum) * 100) / 100)
+  const evenShare = Math.round((remaining / autoIndexes.length) * 100) / 100
+  let allocated = 0
+  return rows.map((row, index) => {
+    const autoPosition = autoIndexes.indexOf(index)
+    if (autoPosition === -1) return row
+    const share =
+      autoPosition === autoIndexes.length - 1
+        ? Math.max(0, Math.round((remaining - allocated) * 100) / 100)
         : evenShare
     allocated = Math.round((allocated + share) * 100) / 100
     return { ...row, amount: share.toFixed(2) }
@@ -585,6 +617,27 @@ function PhaseScheduleCard({
             onChange={(event) => onChange({ amount: event.target.value })}
             className={inputClass}
           />
+          <p className="mt-1 text-xs text-slate-500">
+            {phase.amount_manual ? (
+              <>
+                <span className="font-medium text-amber-700">Manual amount</span>
+                {readOnly ? null : (
+                  <>
+                    {" · "}
+                    <button
+                      type="button"
+                      onClick={() => onChange({ amount: "" })}
+                      className="text-slate-700 underline hover:text-slate-900"
+                    >
+                      Use auto
+                    </button>
+                  </>
+                )}
+              </>
+            ) : (
+              "Auto from Work Amount"
+            )}
+          </p>
         </Field>
         <div className="flex items-end">
           {isLast ? (
@@ -1052,33 +1105,69 @@ export function FindingsForm({
     }))
   }
 
+  function phaseAmountSource(totalAmountText) {
+    const parsed = Number.parseFloat(String(totalAmountText || "").trim())
+    return Number.isFinite(parsed) ? parsed : workAmount
+  }
+
+  function onFinalAmountChange(value) {
+    setForm((prev) => ({
+      ...prev,
+      total_amount: value,
+      phases: autoAllocatePhaseAmounts(prev.phases, phaseAmountSource(value)),
+    }))
+  }
+
+  function onPhaseChange(index, updates) {
+    setForm((prev) => {
+      const nextUpdates = { ...updates }
+      let recalc = false
+      if ("amount" in updates) {
+        const cleared = String(updates.amount ?? "").trim() === ""
+        nextUpdates.amount_manual = !cleared
+        recalc = cleared
+      }
+      const phases = prev.phases.map((row, rowIndex) =>
+        rowIndex === index ? { ...row, ...nextUpdates } : row,
+      )
+      return {
+        ...prev,
+        phases: recalc
+          ? autoAllocatePhaseAmounts(phases, phaseAmountSource(prev.total_amount))
+          : phases,
+      }
+    })
+  }
+
   function addPhase() {
     setForm((prev) => {
       if (prev.phases.length >= MAX_PHASES) return prev
+      const phases = renumberPhases([...prev.phases, emptyPhase(prev.phases.length + 1)])
       return {
         ...prev,
-        phases: renumberPhases([...prev.phases, emptyPhase(prev.phases.length + 1)]),
+        phases: autoAllocatePhaseAmounts(phases, phaseAmountSource(prev.total_amount)),
       }
     })
   }
 
   function removePhase(index) {
-    setForm((prev) => ({
-      ...prev,
-      phases: renumberPhases(prev.phases.filter((_, rowIndex) => rowIndex !== index)),
-    }))
+    setForm((prev) => {
+      const phases = renumberPhases(prev.phases.filter((_, rowIndex) => rowIndex !== index))
+      return {
+        ...prev,
+        phases: autoAllocatePhaseAmounts(phases, phaseAmountSource(prev.total_amount)),
+      }
+    })
   }
 
   function splitPhaseAmounts() {
-    setForm((prev) => {
-      const parsed = Number.parseFloat(String(prev.total_amount || "").trim())
-      // Always split the editable Final Amount (= work amount), never tray max.
-      const amountSource = Number.isFinite(parsed) ? parsed : workAmount
-      return {
-        ...prev,
-        phases: splitFinalAmountAcrossPhases(prev.phases, amountSource),
-      }
-    })
+    setForm((prev) => ({
+      ...prev,
+      phases: splitFinalAmountAcrossPhases(
+        prev.phases.map((row) => ({ ...row, amount_manual: false })),
+        phaseAmountSource(prev.total_amount),
+      ),
+    }))
   }
 
   async function onUpload(kind, fileList) {
@@ -1167,6 +1256,7 @@ export function FindingsForm({
         trays_upper_count: Number.parseInt(row.trays_upper_count || "0", 10) || 0,
         trays_lower_count: Number.parseInt(row.trays_lower_count || "0", 10) || 0,
         amount: Number.parseFloat(row.amount || "0") || 0,
+        amount_manual: Boolean(row.amount_manual),
         scheduled_date: row.scheduled_date || null,
         case_study_required: Boolean(row.case_study_required) && index < form.phases.length - 1,
         items: (row.items || []).map((item) => ({
@@ -1879,8 +1969,11 @@ export function FindingsForm({
                 <span className="font-medium text-slate-800">{schedulerStatus}</span>
               </p>
               <p className="text-sm text-slate-600">
-                Work Amount here is the editable Final Amount from Summary. Split it
-                evenly across phases with Split Final Amount (not by tray counts).
+                Work Amount here is the editable Final Amount from Summary. Phase
+                amounts are split evenly from it automatically when phases are added or
+                removed or Work Amount changes (last phase takes the remainder). Editing
+                a phase amount marks it Manual and it is left out of the auto split;
+                Split Final Amount resets every phase to auto.
                 Allocate Upper/Lower trays per phase separately, and flag when a case
                 study is needed before the next phase. Completion dates and accessories
                 work as before.
@@ -1964,14 +2057,7 @@ export function FindingsForm({
                     onRemove={
                       locked("scheduler") ? undefined : () => removePhase(index)
                     }
-                    onChange={(updates) =>
-                      setForm((prev) => ({
-                        ...prev,
-                        phases: prev.phases.map((row, rowIndex) =>
-                          rowIndex === index ? { ...row, ...updates } : row,
-                        ),
-                      }))
-                    }
+                    onChange={(updates) => onPhaseChange(index, updates)}
                   />
                 ))
               )}
@@ -2089,7 +2175,7 @@ export function FindingsForm({
                       locked("summary") || verificationStatus === "Verified"
                     }
                     value={form.total_amount}
-                    onChange={(e) => patch({ total_amount: e.target.value })}
+                    onChange={(e) => onFinalAmountChange(e.target.value)}
                     className={`${inputClass} font-medium${
                       locked("summary") || verificationStatus === "Verified"
                         ? " bg-slate-50"
