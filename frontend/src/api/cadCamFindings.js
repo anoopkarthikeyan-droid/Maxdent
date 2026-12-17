@@ -66,9 +66,9 @@ export function verifyCadCamFindings(schedulerId, detailId) {
   )
 }
 
-export function startCadCamProduction(schedulerId, detailId) {
+export function startCadCamProduction(schedulerId, detailId, phaseNo) {
   return request(
-    `/cad-cam-findings/${encodeURIComponent(schedulerId)}/details/${encodeURIComponent(detailId)}/start-production`,
+    `/cad-cam-findings/${encodeURIComponent(schedulerId)}/details/${encodeURIComponent(detailId)}/phases/${encodeURIComponent(phaseNo)}/start-production`,
     { method: "POST" },
   )
 }

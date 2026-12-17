@@ -312,7 +312,7 @@ export default function AlignerWorkScheduler() {
       !window.confirm(
         `Delete aligner work schedule "${item.mdo_code}"? This cannot be undone.${
           item.source_scheduler_id
-            ? " The case returns from Production so Start Production is enabled again."
+            ? " The case returns from Production and its phases can be moved to production again."
             : ""
         }`,
       )
@@ -326,7 +326,7 @@ export default function AlignerWorkScheduler() {
       if (editingId === item.aligner_scheduler_id) resetForm()
       setMessage(
         item.source_scheduler_id
-          ? `Aligner work schedule deleted. ${item.source_work_no || "The case"} is back from Production, so Start Production is enabled again in Finalised Cases.`
+          ? `Aligner work schedule deleted. ${item.source_work_no || "The case"} is back from Production, so its phases can be moved to production again in Finalised Cases.`
           : "Aligner work schedule deleted successfully.",
       )
       await load(search)
@@ -377,9 +377,9 @@ export default function AlignerWorkScheduler() {
       <header className="space-y-1">
         <h1 className="text-2xl font-semibold text-slate-900">Aligner Work Scheduler</h1>
         <p className="text-sm text-slate-600">
-          Aligner work schedules are created automatically when Start Production is clicked
-          on a finalised case, with one detail row per phase. You can also create, edit,
-          and delete schedules here.
+          Moving a phase to production in the Scheduler tab of a finalised case adds that
+          phase as one detail row here (the first phase creates the schedule). You can also
+          create, edit, and delete schedules and rows here.
         </p>
       </header>
 

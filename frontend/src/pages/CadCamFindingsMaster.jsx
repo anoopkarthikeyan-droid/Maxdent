@@ -220,6 +220,8 @@ function emptyPhase(phaseNo) {
     amount_manual: false,
     scheduled_date: "",
     case_study_required: false,
+    in_production: false,
+    aligner_mdo_code: "",
     items: [],
   }
 }
@@ -234,6 +236,8 @@ function mapPhases(phases = []) {
     amount_manual: Boolean(row.amount_manual),
     scheduled_date: row.scheduled_date ? String(row.scheduled_date).slice(0, 10) : "",
     case_study_required: Boolean(row.case_study_required),
+    in_production: Boolean(row.in_production),
+    aligner_mdo_code: row.aligner_mdo_code || "",
     items: (row.items || []).map((item) => ({
       item_kind: item.item_kind === "other" ? "other" : "accessory",
       accessory_id: item.accessory_id || null,
@@ -252,37 +256,19 @@ function renumberPhases(phases = []) {
   }))
 }
 
-function splitFinalAmountAcrossPhases(phases, finalAmountValue) {
-  // Final Amount is the work amount: split it evenly across phases
-  // (not by tray counts). Last phase absorbs rounding remainder.
-  const total = Math.max(0, Number(finalAmountValue) || 0)
-  const rows = phases || []
-  const count = rows.length
-  if (!count) return rows
-  const evenShare = Math.round((total / count) * 100) / 100
-  let allocated = 0
-  return rows.map((row, index) => {
-    const share =
-      index === count - 1
-        ? Math.round((total - allocated) * 100) / 100
-        : evenShare
-    allocated = Math.round((allocated + share) * 100) / 100
-    return { ...row, amount: share.toFixed(2) }
-  })
-}
-
 function autoAllocatePhaseAmounts(phases, workAmountValue) {
-  // Phases flagged amount_manual keep their typed amount; the rest share what is
-  // left of the Work Amount evenly, with the last auto phase taking the remainder.
+  // Phases flagged amount_manual keep their typed amount, and phases already in
+  // production keep their locked amount; the rest share what is left of the Work
+  // Amount evenly, with the last auto phase taking the remainder.
   const rows = phases || []
   const total = Math.max(0, Number(workAmountValue) || 0)
+  const isFixed = (row) => row.amount_manual || row.in_production
   const manualSum = rows.reduce(
-    (sum, row) =>
-      row.amount_manual ? sum + (Number.parseFloat(row.amount || "0") || 0) : sum,
+    (sum, row) => (isFixed(row) ? sum + (Number.parseFloat(row.amount || "0") || 0) : sum),
     0,
   )
   const autoIndexes = rows.reduce(
-    (list, row, index) => (row.amount_manual ? list : [...list, index]),
+    (list, row, index) => (isFixed(row) ? list : [...list, index]),
     [],
   )
   if (!autoIndexes.length) return rows
@@ -489,9 +475,9 @@ function PhaseScheduleCard({
   onChange,
   onRemove,
   isLast = false,
-  startProduction = false,
-  starting = false,
-  onStartProduction,
+  canPush = false,
+  pushing = false,
+  onPush,
 }) {
   const [kind, setKind] = useState("accessory")
   const [accessoryId, setAccessoryId] = useState("")
@@ -554,14 +540,20 @@ function PhaseScheduleCard({
           <h3 className="text-sm font-semibold text-slate-800">
             {phase.phase_name || phaseName(phase.phase_no)}
           </h3>
-          {startProduction ? (
+          {phase.in_production ? (
+            <p className="mt-2 text-xs font-medium text-emerald-700">
+              In Production
+              {phase.aligner_mdo_code ? ` · ${phase.aligner_mdo_code}` : ""}
+              <span className="ml-1 font-normal text-slate-500">(locked)</span>
+            </p>
+          ) : canPush ? (
             <button
               type="button"
-              disabled={starting}
-              onClick={onStartProduction}
+              disabled={pushing}
+              onClick={onPush}
               className="mt-2 rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-60"
             >
-              {starting ? "Starting..." : "Start Production"}
+              {pushing ? "Moving..." : "Move to Production"}
             </button>
           ) : null}
         </div>
@@ -1208,8 +1200,8 @@ export function FindingsForm({
   function splitPhaseAmounts() {
     setForm((prev) => ({
       ...prev,
-      phases: splitFinalAmountAcrossPhases(
-        prev.phases.map((row) => ({ ...row, amount_manual: false })),
+      phases: autoAllocatePhaseAmounts(
+        prev.phases.map((row) => (row.in_production ? row : { ...row, amount_manual: false })),
         phaseAmountSource(prev.total_amount),
       ),
     }))
@@ -1344,35 +1336,37 @@ export function FindingsForm({
     onSaved?.()
   }
 
-  async function onStartProduction() {
-    const firstPhase = form.phases[0]
-    if (!firstPhase?.scheduled_date) {
-      setError("Enter the completion date on the first phase before starting production.")
+  async function onStartProduction(phaseNo) {
+    const phase = form.phases.find((row) => row.phase_no === phaseNo)
+    if (!phase?.scheduled_date) {
+      setError(`Enter the completion date on Phase ${phaseNo} before moving it to production.`)
       setMessage("")
       return
     }
     if (!form.billing_work_id) {
-      setError("Select a Work Name before starting production.")
+      setError("Select a Work Name before moving a phase to production.")
       setMessage("")
       return
     }
     if (
       !window.confirm(
-        "Start production and send this work to Work Scheduler? An Aligner Work Schedule with one line per phase is created.",
+        `Move Phase ${phaseNo} to production? Only this phase (amount ${phase.amount || "0.00"}, completion ${phase.scheduled_date}) is sent to the Aligner Work Scheduler, and the phase is locked.`,
       )
     ) {
       return
     }
-    setMovingToProduction(true)
+    setMovingToProduction(phaseNo)
     setError("")
     setMessage("")
     try {
       const saved = await saveCadCamFindings(schedulerId, detailId, buildPayload())
       applySaved(saved, "")
-      const created = await startCadCamProduction(schedulerId, detailId)
+      const created = await startCadCamProduction(schedulerId, detailId, phaseNo)
       setSchedulerStatus("Production")
+      const refreshed = await getCadCamFindings(schedulerId, detailId)
+      applySaved(refreshed, "")
       setMessage(
-        `Work schedule ${created.mdo_code} sent to Work Scheduler as Automatic. Aligner Work Schedule ${created.aligner_mdo_code || ""} created with one line per phase. Status is Production.`,
+        `Phase ${phaseNo} moved to production in Aligner Work Schedule ${created.aligner_mdo_code || ""}. Status is Production.`,
       )
     } catch (err) {
       setError(err.message)
@@ -2102,16 +2096,17 @@ export function FindingsForm({
                     key={`phase-${phase.phase_no}-${index}`}
                     phase={phase}
                     accessories={accessories}
-                    readOnly={locked("scheduler")}
+                    readOnly={locked("scheduler") || phase.in_production}
                     inputClass={inputClass}
                     isLast={index === form.phases.length - 1}
-                    startProduction={
-                      index === 0 && schedulerStatus !== "Production" && !locked("scheduler")
-                    }
-                    starting={movingToProduction}
-                    onStartProduction={onStartProduction}
+                    canPush={!locked("scheduler") && !phase.in_production}
+                    pushing={movingToProduction === phase.phase_no}
+                    onPush={() => onStartProduction(phase.phase_no)}
                     onRemove={
-                      locked("scheduler") ? undefined : () => removePhase(index)
+                      locked("scheduler") ||
+                      form.phases.slice(index).some((row) => row.in_production)
+                        ? undefined
+                        : () => removePhase(index)
                     }
                     onChange={(updates) => onPhaseChange(index, updates)}
                   />
