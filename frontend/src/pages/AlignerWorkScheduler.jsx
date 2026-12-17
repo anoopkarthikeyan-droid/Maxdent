@@ -310,7 +310,11 @@ export default function AlignerWorkScheduler() {
   async function onDelete(item) {
     if (
       !window.confirm(
-        `Delete aligner work schedule "${item.mdo_code}"? This cannot be undone.`,
+        `Delete aligner work schedule "${item.mdo_code}"? This cannot be undone.${
+          item.source_scheduler_id
+            ? " The case returns from Production so Start Production is enabled again."
+            : ""
+        }`,
       )
     ) {
       return
@@ -320,7 +324,11 @@ export default function AlignerWorkScheduler() {
     try {
       await deleteAlignerScheduler(item.aligner_scheduler_id)
       if (editingId === item.aligner_scheduler_id) resetForm()
-      setMessage("Aligner work schedule deleted successfully.")
+      setMessage(
+        item.source_scheduler_id
+          ? `Aligner work schedule deleted. ${item.source_work_no || "The case"} is back from Production, so Start Production is enabled again in Finalised Cases.`
+          : "Aligner work schedule deleted successfully.",
+      )
       await load(search)
     } catch (err) {
       setError(err.message)

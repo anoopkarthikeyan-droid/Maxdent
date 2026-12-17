@@ -1017,6 +1017,21 @@ export function FindingsForm({
     }
   }, [schedulerId, detailId, initialTab])
 
+  // The Aligner schedule can be deleted elsewhere (returning the case from Production),
+  // so re-read the study status each time the Scheduler tab is opened.
+  useEffect(() => {
+    if (tab !== "scheduler" || loading) return undefined
+    let cancelled = false
+    getScheduler(schedulerId)
+      .then((scheduler) => {
+        if (!cancelled) setSchedulerStatus(scheduler?.status || "Active")
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [tab, loading, schedulerId])
+
   // After a case loads, show non-manual phase amounts calculated from Work Amount.
   // This only edits the form; nothing is saved until the user clicks Update.
   useEffect(() => {
