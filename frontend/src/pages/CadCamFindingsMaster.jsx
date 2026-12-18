@@ -1350,7 +1350,7 @@ export function FindingsForm({
     }
     if (
       !window.confirm(
-        `Move Phase ${phaseNo} to production? Only this phase (amount ${phase.amount || "0.00"}, completion ${phase.scheduled_date}) is sent to the Aligner Work Scheduler, and the phase is locked.`,
+        `Move Phase ${phaseNo} to production? This creates a separate Aligner Work Schedule for this phase only (amount ${phase.amount || "0.00"}, completion ${phase.scheduled_date}), and the phase is locked.`,
       )
     ) {
       return
@@ -1366,7 +1366,7 @@ export function FindingsForm({
       const refreshed = await getCadCamFindings(schedulerId, detailId)
       applySaved(refreshed, "")
       setMessage(
-        `Phase ${phaseNo} moved to production in Aligner Work Schedule ${created.aligner_mdo_code || ""}. Status is Production.`,
+        `Phase ${phaseNo} moved to its own Aligner Work Schedule ${created.aligner_mdo_code || ""}. Status is Production.`,
       )
     } catch (err) {
       setError(err.message)
