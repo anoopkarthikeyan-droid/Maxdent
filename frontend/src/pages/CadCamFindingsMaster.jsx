@@ -64,7 +64,7 @@ const emptyForm = {
   total_trays_upper: "",
   total_trays_lower: "",
   total_month: "",
-    total_amount: "0.00",
+  total_amount: "",
   section_id: "",
   billing_work_id: "",
   quality_type_id: "",
@@ -174,7 +174,7 @@ function fromData(data = {}) {
     total_amount:
       data.total_amount != null && String(data.total_amount).trim() !== ""
         ? String(data.total_amount)
-        : "0.00",
+        : "",
     section_id: "",
     billing_work_id: data.billing_work_id ? String(data.billing_work_id) : "",
     quality_type_id: data.quality_type_id ? String(data.quality_type_id) : "",
@@ -876,7 +876,7 @@ export function FindingsForm({
   // partial rate load cannot blank values the server already computed.
   const workAmount = Math.max(clientWorkAmount, serverWorkAmount)
   const totalTrayAmount = Math.max(clientTrayAmount, serverTrayAmount)
-  // Final Amount starts at 0. Distribution Work Rate and Total Tray Amount are
+  // Final Amount starts blank. Distribution Work Rate and Total Tray Amount are
   // references only; the client executive enters the Final Amount.
   const parsedFinalAmount = Number.parseFloat(String(form.total_amount || "").trim())
   const finalAmountValue = Number.isFinite(parsedFinalAmount) ? parsedFinalAmount : 0
@@ -1259,8 +1259,8 @@ export function FindingsForm({
       total_trays_upper: String(trayTotals.upper),
       total_trays_lower: String(trayTotals.lower),
       total_month: optional(form.total_month),
-      // Persist the editable Final Amount. Unset stays 0; do not copy the work rate.
-      total_amount: optional(form.total_amount) || "0.00",
+      // Persist the editable Final Amount. Leave it blank until the executive enters one.
+      total_amount: optional(form.total_amount),
       billing_work_id: form.billing_work_id ? Number(form.billing_work_id) : null,
       quality_type_id: form.quality_type_id ? Number(form.quality_type_id) : null,
       trays: form.trays.flatMap((row) => {
@@ -2229,7 +2229,7 @@ export function FindingsForm({
               <p className="mt-3 text-xs text-slate-500">
                 Distribution Work Rate and Total Tray Amount come from customer
                 distribution rates (work/tray × quality). Work Amount (Final Amount)
-                starts at 0. After checking those rates, enter the Final Amount; Scheduler
+                starts blank. After checking those rates, enter the Final Amount; Scheduler
                 splits that amount across phases. Use Update to save, then Verified
                 (saves again, then marks verified).
               </p>
