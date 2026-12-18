@@ -64,7 +64,7 @@ const emptyForm = {
   total_trays_upper: "",
   total_trays_lower: "",
   total_month: "",
-  total_amount: "",
+    total_amount: "0.00",
   section_id: "",
   billing_work_id: "",
   quality_type_id: "",
@@ -171,7 +171,10 @@ function fromData(data = {}) {
     total_trays_upper: String(trayTotals.upper),
     total_trays_lower: String(trayTotals.lower),
     total_month: data.total_month || "",
-    total_amount: data.total_amount || "",
+    total_amount:
+      data.total_amount != null && String(data.total_amount).trim() !== ""
+        ? String(data.total_amount)
+        : "0.00",
     section_id: "",
     billing_work_id: data.billing_work_id ? String(data.billing_work_id) : "",
     quality_type_id: data.quality_type_id ? String(data.quality_type_id) : "",
@@ -873,13 +876,10 @@ export function FindingsForm({
   // partial rate load cannot blank values the server already computed.
   const workAmount = Math.max(clientWorkAmount, serverWorkAmount)
   const totalTrayAmount = Math.max(clientTrayAmount, serverTrayAmount)
-  // Final Amount is the work amount for billing/phases — default from Work
-  // Amount only (never max with tray / API final_amount which is max(work,tray)).
-  const suggestedFinalAmount = workAmount
+  // Final Amount starts at 0. Distribution Work Rate and Total Tray Amount are
+  // references only; the client executive enters the Final Amount.
   const parsedFinalAmount = Number.parseFloat(String(form.total_amount || "").trim())
-  const finalAmountValue = Number.isFinite(parsedFinalAmount)
-    ? parsedFinalAmount
-    : suggestedFinalAmount
+  const finalAmountValue = Number.isFinite(parsedFinalAmount) ? parsedFinalAmount : 0
   // Work Amount display follows the editable Final Amount once set.
   const displayedWorkAmount = finalAmountValue
   const phaseTrayTotals = form.phases.reduce(
@@ -1033,7 +1033,7 @@ export function FindingsForm({
       return
     }
     const parsed = Number.parseFloat(String(form.total_amount || "").trim())
-    const source = Number.isFinite(parsed) ? parsed : workAmount
+    const source = Number.isFinite(parsed) ? parsed : 0
     if (!(source > 0)) return
     autoSyncPending.current = false
     if (!form.phases.length) return
@@ -1048,16 +1048,7 @@ export function FindingsForm({
     if (!changed) return
     setForm((prev) => ({ ...prev, phases: next }))
     setPhasesAutoSynced(true)
-  }, [loading, form.total_amount, form.phases, workAmount])
-
-  // Seed editable Final Amount from Work Amount when empty (not tray max).
-  useEffect(() => {
-    if (!workAmount) return
-    setForm((prev) => {
-      if (String(prev.total_amount || "").trim()) return prev
-      return { ...prev, total_amount: money(workAmount) }
-    })
-  }, [workAmount])
+  }, [loading, form.total_amount, form.phases])
 
   useEffect(() => {
     let cancelled = false
@@ -1144,7 +1135,7 @@ export function FindingsForm({
 
   function phaseAmountSource(totalAmountText) {
     const parsed = Number.parseFloat(String(totalAmountText || "").trim())
-    return Number.isFinite(parsed) ? parsed : workAmount
+    return Number.isFinite(parsed) ? parsed : 0
   }
 
   function onFinalAmountChange(value) {
@@ -1268,8 +1259,8 @@ export function FindingsForm({
       total_trays_upper: String(trayTotals.upper),
       total_trays_lower: String(trayTotals.lower),
       total_month: optional(form.total_month),
-      // Persist the editable Final Amount (= work amount for phases).
-      total_amount: optional(form.total_amount) || money(workAmount),
+      // Persist the editable Final Amount. Unset stays 0; do not copy the work rate.
+      total_amount: optional(form.total_amount) || "0.00",
       billing_work_id: form.billing_work_id ? Number(form.billing_work_id) : null,
       quality_type_id: form.quality_type_id ? Number(form.quality_type_id) : null,
       trays: form.trays.flatMap((row) => {
@@ -2238,9 +2229,9 @@ export function FindingsForm({
               <p className="mt-3 text-xs text-slate-500">
                 Distribution Work Rate and Total Tray Amount come from customer
                 distribution rates (work/tray × quality). Work Amount (Final Amount)
-                defaults to the distribution work rate (not the tray total), is editable,
-                and is what Scheduler splits across phases. Use Update to save, then
-                Verified (saves again, then marks verified).
+                starts at 0. After checking those rates, enter the Final Amount; Scheduler
+                splits that amount across phases. Use Update to save, then Verified
+                (saves again, then marks verified).
               </p>
               </fieldset>
               {formActions(true, !locked("summary"), false, !locked("summary"))}
