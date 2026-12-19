@@ -1,4 +1,6 @@
-import { NavLink } from "react-router-dom"
+import { useEffect, useState } from "react"
+import { NavLink, useLocation } from "react-router-dom"
+import "./Sidebar.css"
 
 const navGroups = [
   {
@@ -61,7 +63,39 @@ const navGroups = [
   },
 ]
 
+function pathMatches(pathname, to) {
+  return pathname === to || pathname.startsWith(`${to}/`)
+}
+
+function groupsForPath(pathname) {
+  return navGroups
+    .filter((group) => group.items.some((item) => pathMatches(pathname, item.to)))
+    .map((group) => group.title)
+}
+
 export default function Sidebar() {
+  const location = useLocation()
+  const currentGroups = groupsForPath(location.pathname)
+  const [openGroups, setOpenGroups] = useState(() => new Set(currentGroups))
+
+  useEffect(() => {
+    if (!currentGroups.length) return
+    setOpenGroups((prev) => {
+      const next = new Set(prev)
+      currentGroups.forEach((title) => next.add(title))
+      return next
+    })
+  }, [location.pathname])
+
+  function toggleGroup(title) {
+    setOpenGroups((prev) => {
+      const next = new Set(prev)
+      if (next.has(title)) next.delete(title)
+      else next.add(title)
+      return next
+    })
+  }
+
   return (
     <aside className="app-sidebar">
       <div className="app-sidebar-brand">
@@ -69,22 +103,37 @@ export default function Sidebar() {
         <span className="app-sidebar-title">Control Panel</span>
       </div>
       <nav className="app-sidebar-nav">
-        {navGroups.map((group) => (
-          <div key={group.title} className="app-nav-group">
-            <p className="app-nav-group-title">{group.title}</p>
-            {group.items.map((item) => (
-              <NavLink
-                key={`${group.title}-${item.to}`}
-                to={item.to}
-                className={({ isActive }) =>
-                  `app-nav-link${isActive ? " is-active" : ""}`
-                }
+        {navGroups.map((group) => {
+          const open = openGroups.has(group.title)
+          return (
+            <div key={group.title} className="app-nav-group">
+              <button
+                type="button"
+                className="app-nav-group-toggle"
+                aria-expanded={open}
+                onClick={() => toggleGroup(group.title)}
               >
-                {item.label}
-              </NavLink>
-            ))}
-          </div>
-        ))}
+                <span className="app-nav-group-title">{group.title}</span>
+                <span className="app-nav-group-caret" aria-hidden="true">
+                  {open ? "▾" : "▸"}
+                </span>
+              </button>
+              {open
+                ? group.items.map((item) => (
+                    <NavLink
+                      key={`${group.title}-${item.to}`}
+                      to={item.to}
+                      className={({ isActive }) =>
+                        `app-nav-link${isActive ? " is-active" : ""}`
+                      }
+                    >
+                      {item.label}
+                    </NavLink>
+                  ))
+                : null}
+            </div>
+          )
+        })}
       </nav>
     </aside>
   )

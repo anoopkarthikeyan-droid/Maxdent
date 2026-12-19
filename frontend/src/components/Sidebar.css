@@ -1,0 +1,28 @@
+.app-nav-group-toggle {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin: 0 0 0.35rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+}
+
+.app-nav-group-toggle .app-nav-group-title {
+  margin: 0 0.55rem;
+}
+
+.app-nav-group-caret {
+  margin-right: 0.45rem;
+  font-size: 0.7rem;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.app-nav-group-toggle:hover .app-nav-group-title,
+.app-nav-group-toggle:hover .app-nav-group-caret {
+  color: rgba(255, 255, 255, 0.72);
+}
