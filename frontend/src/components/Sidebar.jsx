@@ -106,7 +106,10 @@ export default function Sidebar() {
         {navGroups.map((group) => {
           const open = openGroups.has(group.title)
           return (
-            <div key={group.title} className="app-nav-group">
+            <div
+              key={group.title}
+              className={`app-nav-group${open ? " is-open" : ""}`}
+            >
               <button
                 type="button"
                 className="app-nav-group-toggle"
@@ -114,8 +117,17 @@ export default function Sidebar() {
                 onClick={() => toggleGroup(group.title)}
               >
                 <span className="app-nav-group-title">{group.title}</span>
-                <span className="app-nav-group-caret" aria-hidden="true">
-                  {open ? "▾" : "▸"}
+                <span className="app-nav-group-chevron" aria-hidden="true">
+                  <svg viewBox="0 0 20 20" width="14" height="14" focusable="false">
+                    <path
+                      d="M5.5 7.75 10 12.25 14.5 7.75"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
                 </span>
               </button>
               {open
