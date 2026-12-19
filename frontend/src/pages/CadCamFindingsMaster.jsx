@@ -832,6 +832,8 @@ export function FindingsForm({
   const [findingsQualityName, setFindingsQualityName] = useState("")
   const [workApprovalStatus, setWorkApprovalStatus] = useState("Pending")
   const [verificationStatus, setVerificationStatus] = useState("Pending Verification")
+  const [financeApprovalStatus, setFinanceApprovalStatus] = useState("Pending")
+  const [financePendingCases, setFinancePendingCases] = useState([])
   const [schedulerStatus, setSchedulerStatus] = useState("Active")
   const [movingToProduction, setMovingToProduction] = useState(false)
   const [responseDraft, setResponseDraft] = useState(emptyResponse)
@@ -923,6 +925,8 @@ export function FindingsForm({
         setExists(Boolean(data.exists))
         setWorkApprovalStatus(data.work_approval_status || "Pending")
         setVerificationStatus(data.initial_verification_status || "Pending Verification")
+        setFinanceApprovalStatus(data.finance_approval_status || "Pending")
+        setFinancePendingCases(data.finance_pending_cases || [])
         setResponseDraft(emptyResponse())
         setForm(withSection(fromData(data), workData))
         autoSyncPending.current = true
@@ -987,6 +991,8 @@ export function FindingsForm({
         if (cancelled) return
         setWorkApprovalStatus(data.work_approval_status || "Pending")
         setVerificationStatus(data.initial_verification_status || "Pending Verification")
+        setFinanceApprovalStatus(data.finance_approval_status || "Pending")
+        setFinancePendingCases(data.finance_pending_cases || [])
         setSchedulerStatus(scheduler?.status || "Active")
         setExists(Boolean(data.exists))
       } catch {
@@ -1014,15 +1020,18 @@ export function FindingsForm({
   useEffect(() => {
     if (tab !== "scheduler" || loading) return undefined
     let cancelled = false
-    getScheduler(schedulerId)
-      .then((scheduler) => {
-        if (!cancelled) setSchedulerStatus(scheduler?.status || "Active")
+    Promise.all([getScheduler(schedulerId), getCadCamFindings(schedulerId, detailId)])
+      .then(([scheduler, data]) => {
+        if (cancelled) return
+        setSchedulerStatus(scheduler?.status || "Active")
+        setFinanceApprovalStatus(data.finance_approval_status || "Pending")
+        setFinancePendingCases(data.finance_pending_cases || [])
       })
       .catch(() => {})
     return () => {
       cancelled = true
     }
-  }, [tab, loading, schedulerId])
+  }, [tab, loading, schedulerId, detailId])
 
   // After a case loads, show non-manual phase amounts calculated from Work Amount.
   // This only edits the form; nothing is saved until the user clicks Update.
@@ -1309,6 +1318,8 @@ export function FindingsForm({
     setExists(true)
     setWorkApprovalStatus(data.work_approval_status || "Pending")
     setVerificationStatus(data.initial_verification_status || "Pending Verification")
+    setFinanceApprovalStatus(data.finance_approval_status || "Pending")
+    setFinancePendingCases(data.finance_pending_cases || [])
     setResponseDraft(emptyResponse())
     setForm(withSection(fromData(data), works))
     setPhasesAutoSynced(false)
@@ -1327,7 +1338,19 @@ export function FindingsForm({
     onSaved?.()
   }
 
+  const financeApproved = financeApprovalStatus === "Approved"
+  const financeBlockReason = financeApproved
+    ? ""
+    : financePendingCases.length
+      ? `Finance approval is required before this work can move to production. Pending: ${financePendingCases.join(", ")}.`
+      : "Finance approval is required before this work can move to production."
+
   async function onStartProduction(phaseNo) {
+    if (!financeApproved) {
+      setError(financeBlockReason)
+      setMessage("")
+      return
+    }
     const phase = form.phases.find((row) => row.phase_no === phaseNo)
     if (!phase?.scheduled_date) {
       setError(`Enter the completion date on Phase ${phaseNo} before moving it to production.`)
@@ -2003,6 +2026,13 @@ export function FindingsForm({
                 Status:{" "}
                 <span className="font-medium text-slate-800">{schedulerStatus}</span>
               </p>
+              {financeApproved ? (
+                <p className="text-sm text-emerald-700">Finance approval: Approved</p>
+              ) : (
+                <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                  {financeBlockReason}
+                </p>
+              )}
               <p className="text-sm text-slate-600">
                 Work Amount here is the editable Final Amount from Summary. Phase
                 amounts are split evenly from it automatically when phases are added or
@@ -2090,7 +2120,7 @@ export function FindingsForm({
                     readOnly={locked("scheduler") || phase.in_production}
                     inputClass={inputClass}
                     isLast={index === form.phases.length - 1}
-                    canPush={!locked("scheduler") && !phase.in_production}
+                    canPush={!locked("scheduler") && !phase.in_production && financeApproved}
                     pushing={movingToProduction === phase.phase_no}
                     onPush={() => onStartProduction(phase.phase_no)}
                     onRemove={
