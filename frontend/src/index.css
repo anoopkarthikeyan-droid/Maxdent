@@ -238,3 +238,413 @@ body {
 .app-workspace button.border-slate-300:hover {
   background: #f4f6f8 !important;
 }
+
+.schedule-bill-sheet {
+  background: white;
+}
+
+.schedule-bill {
+  box-sizing: border-box;
+  max-width: 186mm;
+  min-height: 268mm;
+  margin: 0 auto;
+  border: 1px solid #d6d3d1;
+  border-top: 3px solid #e10613;
+  padding: 8px 10px 8px;
+  color: #1c1917;
+  background: white;
+  box-shadow: 0 10px 30px rgba(20, 20, 22, 0.06);
+}
+
+.schedule-bill-top,
+.schedule-bill-parties {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.schedule-bill-top {
+  align-items: stretch;
+}
+
+.schedule-bill-title,
+.schedule-bill-number > div,
+.schedule-bill-qr,
+.schedule-bill-section,
+.schedule-bill-field,
+.schedule-bill-dated {
+  border: 1px solid #d6d3d1;
+  background: #fff;
+  padding: 3px 6px;
+  box-sizing: border-box;
+}
+
+.schedule-bill-qr {
+  display: flex;
+  width: 68px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 2px 4px 3px;
+}
+
+.schedule-bill-qr img {
+  display: block;
+  width: 52px;
+  height: 52px;
+}
+
+.schedule-bill-title {
+  flex: 1;
+  background: #fafafa;
+}
+
+.schedule-bill-parties {
+  align-items: stretch;
+  margin-top: 4px;
+}
+
+.schedule-bill-parties > div:first-child {
+  width: 34%;
+}
+
+.schedule-bill-kicker,
+.schedule-bill-qr span,
+.schedule-bill-parties span,
+.schedule-bill-field span,
+.schedule-bill-totals span,
+.schedule-bill-close span {
+  display: block;
+  font-size: 9px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #78716c;
+}
+
+.schedule-bill-kicker {
+  color: #e10613;
+}
+
+.schedule-bill h1 {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.1;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.schedule-bill-code,
+.schedule-bill-number span,
+.schedule-bill-parties p,
+.schedule-bill-gst {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.2;
+  color: #44403c;
+}
+
+.schedule-bill-gst {
+  margin-top: 3px;
+  padding-top: 3px;
+  border-top: 1px solid #e7e5e4;
+}
+
+.schedule-bill-gst span {
+  margin-bottom: 2px;
+}
+
+.schedule-bill-number {
+  display: flex;
+  gap: 8px;
+  text-align: right;
+}
+
+.schedule-bill-number strong,
+.schedule-bill-parties strong,
+.schedule-bill-field strong,
+.schedule-bill-dated strong,
+.schedule-bill-words strong {
+  display: block;
+  margin-top: 0;
+  font-size: 12px;
+  line-height: 1.2;
+  font-weight: 650;
+  color: #1c1917;
+}
+
+.schedule-bill-number strong {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.schedule-bill-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  flex: 1;
+  align-content: start;
+}
+
+.schedule-bill-meta {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.schedule-bill-lines {
+  width: 100%;
+  margin-top: 6px;
+  border: 1px solid #d6d3d1;
+  border-collapse: collapse;
+  font-size: 11.5px;
+}
+
+.schedule-bill-lines th,
+.schedule-bill-lines td {
+  padding: 2px 6px;
+  text-align: left;
+  line-height: 1.2;
+}
+
+.app-workspace .schedule-bill-lines thead,
+.app-workspace .schedule-bill-lines thead th,
+.schedule-bill-lines th {
+  background: #141416 !important;
+  color: #ffffff !important;
+  border-bottom: 0;
+}
+
+.schedule-bill-lines th {
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.schedule-bill-lines td {
+  border-top: 1px solid #e7e5e4;
+  vertical-align: top;
+}
+
+.schedule-bill-lines tbody tr:nth-child(even) td {
+  background: #fafafa;
+}
+
+.schedule-bill-lines .num {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.schedule-bill-blank td {
+  height: 1.15em;
+}
+
+.schedule-bill-bottom {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.schedule-bill-summary {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 0;
+}
+
+.schedule-bill-totals {
+  width: min(100%, 320px);
+  border: 1px solid #d6d3d1;
+}
+
+.schedule-bill-totals div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 8px;
+  border-top: 1px solid #e7e5e4;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+}
+
+.schedule-bill-totals div:first-child {
+  border-top: 0;
+}
+
+.schedule-bill-totals strong {
+  font-weight: 650;
+}
+
+.schedule-bill-grand strong {
+  font-size: 14px;
+}
+
+.schedule-bill-payable {
+  background: #141416;
+  color: #fafafa;
+}
+
+.schedule-bill-payable span {
+  color: rgba(250, 250, 250, 0.72);
+}
+
+.schedule-bill-payable strong {
+  color: #fff;
+  font-size: 13px;
+}
+
+.schedule-bill-close {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 1fr 168px;
+  gap: 4px;
+  margin-top: 0;
+  align-content: start;
+}
+
+.schedule-bill-words {
+  grid-column: 1 / -1;
+  border: 1px solid #d6d3d1;
+  background: #fafafa;
+  padding: 3px 6px;
+}
+
+.schedule-bill-sign {
+  display: flex;
+  min-height: 52px;
+  flex-direction: column;
+  justify-content: space-between;
+  border: 1px solid #d6d3d1;
+  padding: 4px 6px;
+  text-align: center;
+}
+
+.schedule-bill-sign-line {
+  border-top: 1px solid #1c1917;
+  margin-top: 10px;
+  padding-top: 2px;
+}
+
+.schedule-bill-sign strong {
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+
+@media print {
+  @page work-slip-page {
+    size: A5 portrait;
+    margin: 8mm;
+  }
+
+  @page schedule-bill-page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  html,
+  body,
+  #root,
+  .app-shell,
+  .app-body,
+  .app-workspace,
+  .app-workspace > div {
+    min-height: 0 !important;
+    height: auto !important;
+    background: #fff !important;
+  }
+
+  .app-shell,
+  .app-body {
+    display: block !important;
+  }
+
+  .app-header,
+  .app-sidebar,
+  .app-workspace > div > :not(.schedule-bill-sheet):not(.work-slip-sheet) {
+    display: none !important;
+  }
+
+  .app-workspace > div {
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  body * {
+    visibility: hidden;
+  }
+
+  .work-slip-sheet,
+  .work-slip-sheet *,
+  .schedule-bill-sheet,
+  .schedule-bill-sheet * {
+    visibility: visible;
+  }
+
+  .work-slip-sheet,
+  .schedule-bill-sheet {
+    display: block !important;
+    position: absolute;
+    left: 0;
+    top: 0;
+  }
+
+  .work-slip-sheet {
+    width: 132mm;
+  }
+
+  .schedule-bill-sheet {
+    width: 186mm;
+  }
+
+  .work-slip {
+    page: work-slip-page;
+    width: 132mm;
+    max-width: 100%;
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    break-after: page;
+    page-break-after: always;
+  }
+
+  .schedule-bill-sheet,
+  .schedule-bill,
+  .schedule-bill * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .schedule-bill {
+    page: schedule-bill-page;
+    box-sizing: border-box;
+    width: 186mm;
+    max-width: none;
+    min-height: 268mm;
+    margin: 0;
+    border: 1px solid #d6d3d1;
+    border-top: 3px solid #e10613;
+    box-shadow: none;
+    padding: 8px 10px;
+  }
+
+  .schedule-bill,
+  .schedule-bill-sheet {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  .schedule-bill-bottom {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .work-slip:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+}

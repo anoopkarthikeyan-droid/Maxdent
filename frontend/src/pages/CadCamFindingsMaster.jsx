@@ -171,7 +171,10 @@ function fromData(data = {}) {
     total_trays_upper: String(trayTotals.upper),
     total_trays_lower: String(trayTotals.lower),
     total_month: data.total_month || "",
-    total_amount: data.total_amount || "",
+    total_amount:
+      data.total_amount != null && String(data.total_amount).trim() !== ""
+        ? String(data.total_amount)
+        : "",
     section_id: "",
     billing_work_id: data.billing_work_id ? String(data.billing_work_id) : "",
     quality_type_id: data.quality_type_id ? String(data.quality_type_id) : "",
@@ -220,6 +223,8 @@ function emptyPhase(phaseNo) {
     amount_manual: false,
     scheduled_date: "",
     case_study_required: false,
+    in_production: false,
+    aligner_mdo_code: "",
     items: [],
   }
 }
@@ -234,6 +239,8 @@ function mapPhases(phases = []) {
     amount_manual: Boolean(row.amount_manual),
     scheduled_date: row.scheduled_date ? String(row.scheduled_date).slice(0, 10) : "",
     case_study_required: Boolean(row.case_study_required),
+    in_production: Boolean(row.in_production),
+    aligner_mdo_code: row.aligner_mdo_code || "",
     items: (row.items || []).map((item) => ({
       item_kind: item.item_kind === "other" ? "other" : "accessory",
       accessory_id: item.accessory_id || null,
@@ -252,37 +259,19 @@ function renumberPhases(phases = []) {
   }))
 }
 
-function splitFinalAmountAcrossPhases(phases, finalAmountValue) {
-  // Final Amount is the work amount: split it evenly across phases
-  // (not by tray counts). Last phase absorbs rounding remainder.
-  const total = Math.max(0, Number(finalAmountValue) || 0)
-  const rows = phases || []
-  const count = rows.length
-  if (!count) return rows
-  const evenShare = Math.round((total / count) * 100) / 100
-  let allocated = 0
-  return rows.map((row, index) => {
-    const share =
-      index === count - 1
-        ? Math.round((total - allocated) * 100) / 100
-        : evenShare
-    allocated = Math.round((allocated + share) * 100) / 100
-    return { ...row, amount: share.toFixed(2) }
-  })
-}
-
 function autoAllocatePhaseAmounts(phases, workAmountValue) {
-  // Phases flagged amount_manual keep their typed amount; the rest share what is
-  // left of the Work Amount evenly, with the last auto phase taking the remainder.
+  // Phases flagged amount_manual keep their typed amount, and phases already in
+  // production keep their locked amount; the rest share what is left of the Work
+  // Amount evenly, with the last auto phase taking the remainder.
   const rows = phases || []
   const total = Math.max(0, Number(workAmountValue) || 0)
+  const isFixed = (row) => row.amount_manual || row.in_production
   const manualSum = rows.reduce(
-    (sum, row) =>
-      row.amount_manual ? sum + (Number.parseFloat(row.amount || "0") || 0) : sum,
+    (sum, row) => (isFixed(row) ? sum + (Number.parseFloat(row.amount || "0") || 0) : sum),
     0,
   )
   const autoIndexes = rows.reduce(
-    (list, row, index) => (row.amount_manual ? list : [...list, index]),
+    (list, row, index) => (isFixed(row) ? list : [...list, index]),
     [],
   )
   if (!autoIndexes.length) return rows
@@ -489,9 +478,9 @@ function PhaseScheduleCard({
   onChange,
   onRemove,
   isLast = false,
-  startProduction = false,
-  starting = false,
-  onStartProduction,
+  canPush = false,
+  pushing = false,
+  onPush,
 }) {
   const [kind, setKind] = useState("accessory")
   const [accessoryId, setAccessoryId] = useState("")
@@ -554,14 +543,20 @@ function PhaseScheduleCard({
           <h3 className="text-sm font-semibold text-slate-800">
             {phase.phase_name || phaseName(phase.phase_no)}
           </h3>
-          {startProduction ? (
+          {phase.in_production ? (
+            <p className="mt-2 text-xs font-medium text-emerald-700">
+              In Production
+              {phase.aligner_mdo_code ? ` · ${phase.aligner_mdo_code}` : ""}
+              <span className="ml-1 font-normal text-slate-500">(locked)</span>
+            </p>
+          ) : canPush ? (
             <button
               type="button"
-              disabled={starting}
-              onClick={onStartProduction}
+              disabled={pushing}
+              onClick={onPush}
               className="mt-2 rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-60"
             >
-              {starting ? "Starting..." : "Start Production"}
+              {pushing ? "Moving..." : "Move to Production"}
             </button>
           ) : null}
         </div>
@@ -837,6 +832,8 @@ export function FindingsForm({
   const [findingsQualityName, setFindingsQualityName] = useState("")
   const [workApprovalStatus, setWorkApprovalStatus] = useState("Pending")
   const [verificationStatus, setVerificationStatus] = useState("Pending Verification")
+  const [financeApprovalStatus, setFinanceApprovalStatus] = useState("Pending")
+  const [financePendingCases, setFinancePendingCases] = useState([])
   const [schedulerStatus, setSchedulerStatus] = useState("Active")
   const [movingToProduction, setMovingToProduction] = useState(false)
   const [responseDraft, setResponseDraft] = useState(emptyResponse)
@@ -881,13 +878,10 @@ export function FindingsForm({
   // partial rate load cannot blank values the server already computed.
   const workAmount = Math.max(clientWorkAmount, serverWorkAmount)
   const totalTrayAmount = Math.max(clientTrayAmount, serverTrayAmount)
-  // Final Amount is the work amount for billing/phases — default from Work
-  // Amount only (never max with tray / API final_amount which is max(work,tray)).
-  const suggestedFinalAmount = workAmount
+  // Final Amount starts blank. Distribution Work Rate and Total Tray Amount are
+  // references only; the client executive enters the Final Amount.
   const parsedFinalAmount = Number.parseFloat(String(form.total_amount || "").trim())
-  const finalAmountValue = Number.isFinite(parsedFinalAmount)
-    ? parsedFinalAmount
-    : suggestedFinalAmount
+  const finalAmountValue = Number.isFinite(parsedFinalAmount) ? parsedFinalAmount : 0
   // Work Amount display follows the editable Final Amount once set.
   const displayedWorkAmount = finalAmountValue
   const phaseTrayTotals = form.phases.reduce(
@@ -931,6 +925,8 @@ export function FindingsForm({
         setExists(Boolean(data.exists))
         setWorkApprovalStatus(data.work_approval_status || "Pending")
         setVerificationStatus(data.initial_verification_status || "Pending Verification")
+        setFinanceApprovalStatus(data.finance_approval_status || "Pending")
+        setFinancePendingCases(data.finance_pending_cases || [])
         setResponseDraft(emptyResponse())
         setForm(withSection(fromData(data), workData))
         autoSyncPending.current = true
@@ -995,6 +991,8 @@ export function FindingsForm({
         if (cancelled) return
         setWorkApprovalStatus(data.work_approval_status || "Pending")
         setVerificationStatus(data.initial_verification_status || "Pending Verification")
+        setFinanceApprovalStatus(data.finance_approval_status || "Pending")
+        setFinancePendingCases(data.finance_pending_cases || [])
         setSchedulerStatus(scheduler?.status || "Active")
         setExists(Boolean(data.exists))
       } catch {
@@ -1017,6 +1015,24 @@ export function FindingsForm({
     }
   }, [schedulerId, detailId, initialTab])
 
+  // The Aligner schedule can be deleted elsewhere (returning the case from Production),
+  // so re-read the study status each time the Scheduler tab is opened.
+  useEffect(() => {
+    if (tab !== "scheduler" || loading) return undefined
+    let cancelled = false
+    Promise.all([getScheduler(schedulerId), getCadCamFindings(schedulerId, detailId)])
+      .then(([scheduler, data]) => {
+        if (cancelled) return
+        setSchedulerStatus(scheduler?.status || "Active")
+        setFinanceApprovalStatus(data.finance_approval_status || "Pending")
+        setFinancePendingCases(data.finance_pending_cases || [])
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [tab, loading, schedulerId, detailId])
+
   // After a case loads, show non-manual phase amounts calculated from Work Amount.
   // This only edits the form; nothing is saved until the user clicks Update.
   useEffect(() => {
@@ -1026,7 +1042,7 @@ export function FindingsForm({
       return
     }
     const parsed = Number.parseFloat(String(form.total_amount || "").trim())
-    const source = Number.isFinite(parsed) ? parsed : workAmount
+    const source = Number.isFinite(parsed) ? parsed : 0
     if (!(source > 0)) return
     autoSyncPending.current = false
     if (!form.phases.length) return
@@ -1041,16 +1057,7 @@ export function FindingsForm({
     if (!changed) return
     setForm((prev) => ({ ...prev, phases: next }))
     setPhasesAutoSynced(true)
-  }, [loading, form.total_amount, form.phases, workAmount])
-
-  // Seed editable Final Amount from Work Amount when empty (not tray max).
-  useEffect(() => {
-    if (!workAmount) return
-    setForm((prev) => {
-      if (String(prev.total_amount || "").trim()) return prev
-      return { ...prev, total_amount: money(workAmount) }
-    })
-  }, [workAmount])
+  }, [loading, form.total_amount, form.phases])
 
   useEffect(() => {
     let cancelled = false
@@ -1137,7 +1144,7 @@ export function FindingsForm({
 
   function phaseAmountSource(totalAmountText) {
     const parsed = Number.parseFloat(String(totalAmountText || "").trim())
-    return Number.isFinite(parsed) ? parsed : workAmount
+    return Number.isFinite(parsed) ? parsed : 0
   }
 
   function onFinalAmountChange(value) {
@@ -1193,8 +1200,8 @@ export function FindingsForm({
   function splitPhaseAmounts() {
     setForm((prev) => ({
       ...prev,
-      phases: splitFinalAmountAcrossPhases(
-        prev.phases.map((row) => ({ ...row, amount_manual: false })),
+      phases: autoAllocatePhaseAmounts(
+        prev.phases.map((row) => (row.in_production ? row : { ...row, amount_manual: false })),
         phaseAmountSource(prev.total_amount),
       ),
     }))
@@ -1261,8 +1268,8 @@ export function FindingsForm({
       total_trays_upper: String(trayTotals.upper),
       total_trays_lower: String(trayTotals.lower),
       total_month: optional(form.total_month),
-      // Persist the editable Final Amount (= work amount for phases).
-      total_amount: optional(form.total_amount) || money(workAmount),
+      // Persist the editable Final Amount. Leave it blank until the executive enters one.
+      total_amount: optional(form.total_amount),
       billing_work_id: form.billing_work_id ? Number(form.billing_work_id) : null,
       quality_type_id: form.quality_type_id ? Number(form.quality_type_id) : null,
       trays: form.trays.flatMap((row) => {
@@ -1311,6 +1318,8 @@ export function FindingsForm({
     setExists(true)
     setWorkApprovalStatus(data.work_approval_status || "Pending")
     setVerificationStatus(data.initial_verification_status || "Pending Verification")
+    setFinanceApprovalStatus(data.finance_approval_status || "Pending")
+    setFinancePendingCases(data.finance_pending_cases || [])
     setResponseDraft(emptyResponse())
     setForm(withSection(fromData(data), works))
     setPhasesAutoSynced(false)
@@ -1329,31 +1338,49 @@ export function FindingsForm({
     onSaved?.()
   }
 
-  async function onStartProduction() {
-    const firstPhase = form.phases[0]
-    if (!firstPhase?.scheduled_date) {
-      setError("Enter the completion date on the first phase before starting production.")
+  const financeApproved = financeApprovalStatus === "Approved"
+  const financeBlockReason = financeApproved
+    ? ""
+    : financePendingCases.length
+      ? `Finance approval is required before this work can move to production. Pending: ${financePendingCases.join(", ")}.`
+      : "Finance approval is required before this work can move to production."
+
+  async function onStartProduction(phaseNo) {
+    if (!financeApproved) {
+      setError(financeBlockReason)
+      setMessage("")
+      return
+    }
+    const phase = form.phases.find((row) => row.phase_no === phaseNo)
+    if (!phase?.scheduled_date) {
+      setError(`Enter the completion date on Phase ${phaseNo} before moving it to production.`)
       setMessage("")
       return
     }
     if (!form.billing_work_id) {
-      setError("Select a Work Name before starting production.")
+      setError("Select a Work Name before moving a phase to production.")
       setMessage("")
       return
     }
-    if (!window.confirm("Start production for the first phase and send this work to Work Scheduler?")) {
+    if (
+      !window.confirm(
+        `Move Phase ${phaseNo} to production? This creates a separate Aligner Work Schedule for this phase only (amount ${phase.amount || "0.00"}, completion ${phase.scheduled_date}), and the phase is locked.`,
+      )
+    ) {
       return
     }
-    setMovingToProduction(true)
+    setMovingToProduction(phaseNo)
     setError("")
     setMessage("")
     try {
       const saved = await saveCadCamFindings(schedulerId, detailId, buildPayload())
       applySaved(saved, "")
-      const created = await startCadCamProduction(schedulerId, detailId)
+      const created = await startCadCamProduction(schedulerId, detailId, phaseNo)
       setSchedulerStatus("Production")
+      const refreshed = await getCadCamFindings(schedulerId, detailId)
+      applySaved(refreshed, "")
       setMessage(
-        `Work schedule ${created.mdo_code} sent to Work Scheduler as Automatic. Status is Production.`,
+        `Phase ${phaseNo} moved to its own Aligner Work Schedule ${created.aligner_mdo_code || ""}. Status is Production.`,
       )
     } catch (err) {
       setError(err.message)
@@ -1999,6 +2026,13 @@ export function FindingsForm({
                 Status:{" "}
                 <span className="font-medium text-slate-800">{schedulerStatus}</span>
               </p>
+              {financeApproved ? (
+                <p className="text-sm text-emerald-700">Finance approval: Approved</p>
+              ) : (
+                <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                  {financeBlockReason}
+                </p>
+              )}
               <p className="text-sm text-slate-600">
                 Work Amount here is the editable Final Amount from Summary. Phase
                 amounts are split evenly from it automatically when phases are added or
@@ -2083,16 +2117,17 @@ export function FindingsForm({
                     key={`phase-${phase.phase_no}-${index}`}
                     phase={phase}
                     accessories={accessories}
-                    readOnly={locked("scheduler")}
+                    readOnly={locked("scheduler") || phase.in_production}
                     inputClass={inputClass}
                     isLast={index === form.phases.length - 1}
-                    startProduction={
-                      index === 0 && schedulerStatus !== "Production" && !locked("scheduler")
-                    }
-                    starting={movingToProduction}
-                    onStartProduction={onStartProduction}
+                    canPush={!locked("scheduler") && !phase.in_production && financeApproved}
+                    pushing={movingToProduction === phase.phase_no}
+                    onPush={() => onStartProduction(phase.phase_no)}
                     onRemove={
-                      locked("scheduler") ? undefined : () => removePhase(index)
+                      locked("scheduler") ||
+                      form.phases.slice(index).some((row) => row.in_production)
+                        ? undefined
+                        : () => removePhase(index)
                     }
                     onChange={(updates) => onPhaseChange(index, updates)}
                   />
@@ -2224,9 +2259,9 @@ export function FindingsForm({
               <p className="mt-3 text-xs text-slate-500">
                 Distribution Work Rate and Total Tray Amount come from customer
                 distribution rates (work/tray × quality). Work Amount (Final Amount)
-                defaults to the distribution work rate (not the tray total), is editable,
-                and is what Scheduler splits across phases. Use Update to save, then
-                Verified (saves again, then marks verified).
+                starts blank. After checking those rates, enter the Final Amount; Scheduler
+                splits that amount across phases. Use Update to save, then Verified
+                (saves again, then marks verified).
               </p>
               </fieldset>
               {formActions(true, !locked("summary"), false, !locked("summary"))}

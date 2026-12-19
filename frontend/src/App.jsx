@@ -18,6 +18,10 @@ import DistributionMaster from "./pages/DistributionMaster"
 import SchedulerMaster from "./pages/SchedulerMaster"
 import CaseStudyMaster from "./pages/CaseStudyMaster"
 import ClientSection from "./pages/ClientSection"
+import AlignerWorkScheduler from "./pages/AlignerWorkScheduler"
+import WorkSchedulerStatus from "./pages/WorkSchedulerStatus"
+import SchedulePrint from "./pages/SchedulePrint"
+import BillStatus from "./pages/BillStatus"
 
 function App() {
   return (
@@ -45,6 +49,10 @@ function App() {
           <Route path="/schedulers" element={<SchedulerMaster />} />
           <Route path="/case-studies" element={<CaseStudyMaster />} />
           <Route path="/client-section" element={<ClientSection />} />
+          <Route path="/aligner-work-schedulers" element={<AlignerWorkScheduler />} />
+          <Route path="/work-scheduler-status" element={<WorkSchedulerStatus />} />
+          <Route path="/schedule-print" element={<SchedulePrint />} />
+          <Route path="/bill-status" element={<BillStatus />} />
           <Route
             path="/case-studies/:schedulerId/:detailId"
             element={<CaseStudyMaster />}
