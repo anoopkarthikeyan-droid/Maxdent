@@ -118,12 +118,20 @@ export default function Sidebar() {
               >
                 <span className="app-nav-group-title">{group.title}</span>
                 <span className="app-nav-group-chevron" aria-hidden="true">
-                  <svg viewBox="0 0 20 20" width="14" height="14" focusable="false">
+                  <svg viewBox="0 0 20 20" width="16" height="16" focusable="false">
                     <path
-                      d="M5.5 7.75 10 12.25 14.5 7.75"
+                      d="M4.4 6.3 8.1 10 4.4 13.7"
                       fill="none"
                       stroke="currentColor"
-                      strokeWidth="1.8"
+                      strokeWidth="1.7"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                    <path
+                      d="M9.3 6.3 13 10 9.3 13.7"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.7"
                       strokeLinecap="round"
                       strokeLinejoin="round"
                     />
